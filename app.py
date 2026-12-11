@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, target.read_bytes(), ctype)
 
     def do_POST(self):
-        if self.path != "/api/run":
+        if self.path not in ("/api/run", "/api/run-stream"):
             return self._send(404, '{"error": "not found"}')
         length = int(self.headers.get("Content-Length", 0))
         limit = PUBLIC_MAX_BODY if self.public else MAX_BODY
@@ -91,12 +91,32 @@ class Handler(BaseHTTPRequestHandler):
             else:  # editor text: already decoded
                 data = req["csv"]
             source = Path(req.get("source") or "input.csv").name
-            result = run(req["contract"], data, source=source)
+            contract = req["contract"]
         except (ValueError, KeyError, TypeError) as exc:
             return self._send(400, json.dumps({"error": str(exc)}))
+
+        if self.path == "/api/run":
+            result = run(contract, data, source=source)
+            if not self.public:
+                result["outputs"] = publish(result, self.out_dir, data)
+            return self._send(200, json.dumps(result))
+
+        # /api/run-stream: newline-delimited JSON progress, then the result
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        def emit(event):
+            self.wfile.write(json.dumps(event).encode("utf-8") + b"\n")
+            self.wfile.flush()
+
+        result = run(contract, data, source=source, progress=emit)
         if not self.public:
             result["outputs"] = publish(result, self.out_dir, data)
-        return self._send(200, json.dumps(result))
+        emit({"type": "result", "result": result})
+        self.close_connection = True
 
     def log_message(self, fmt, *args):
         print(f"{self.address_string()} {fmt % args}")

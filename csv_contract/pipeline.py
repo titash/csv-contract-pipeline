@@ -23,13 +23,19 @@ TRACE_LIMIT = 2000  # rows of per-cell trace kept for the GUI
 
 
 class _Stages:
-    def __init__(self):
+    def __init__(self, progress=None):
         self.items = []
+        self.progress = progress or (lambda event: None)
+
+    def start(self, name):
+        self.progress({"type": "stage", "name": name, "status": "running"})
+        return time.perf_counter()
 
     def add(self, name, status, detail, started):
         ms = round((time.perf_counter() - started) * 1000, 2)
-        self.items.append(
-            {"name": name, "status": status, "detail": detail, "ms": ms})
+        item = {"name": name, "status": status, "detail": detail, "ms": ms}
+        self.items.append(item)
+        self.progress({"type": "stage", **item})
         return status != "failed"
 
 
@@ -43,13 +49,17 @@ def _dialect(cfg):
     )
 
 
-def run(contract_text, data, source="input.csv"):
+def run(contract_text, data, source="input.csv", progress=None):
     """Validate `data` (bytes or str) against the contract JSON text.
 
     Bytes are decoded with the contract's encoding. A str is taken as
     already decoded (for example text typed into the GUI editor).
+
+    progress, if given, is called with small dicts as the run goes:
+    {"type": "stage", "name", "status", ...} when a stage starts or ends,
+    and {"type": "rows", "rows", "valid", "errors"} while rows are checked.
     """
-    stages = _Stages()
+    stages = _Stages(progress)
     result = {
         "run_id": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         + "-" + uuid.uuid4().hex[:6],
@@ -66,7 +76,7 @@ def run(contract_text, data, source="input.csv"):
     }
 
     # 1. contract: is the contract itself usable?
-    t = time.perf_counter()
+    t = stages.start("contract")
     try:
         contract = load_contract(contract_text)
     except ContractError as exc:
@@ -82,7 +92,7 @@ def run(contract_text, data, source="input.csv"):
                 f"{len(columns)} columns"], t)
 
     # 2. decode: bytes -> text with the contract's encoding
-    t = time.perf_counter()
+    t = stages.start("decode")
     encoding = cfg.get("encoding", "utf-8")
     if isinstance(data, bytes):
         try:
@@ -102,7 +112,7 @@ def run(contract_text, data, source="input.csv"):
                     f"({encoding} applies to uploaded files)"], t)
 
     # 3. parse: split into records with the contract's dialect
-    t = time.perf_counter()
+    t = stages.start("parse")
     dialect = _dialect(cfg)
     reader = csv.reader(io.StringIO(text, newline=""), **dialect)
     skip = cfg.get("skip_rows", 0)
@@ -114,7 +124,7 @@ def run(contract_text, data, source="input.csv"):
                 f"skipped {skip} row(s)"], t)
 
     # 4. header: must match the contract's column names, in order
-    t = time.perf_counter()
+    t = stages.start("header")
     if cfg.get("has_header", True):
         header = next(reader, [])
         if header != names:
@@ -134,10 +144,20 @@ def run(contract_text, data, source="input.csv"):
         stages.add("header", "skipped", ["file has no header row"], t)
 
     # 5. rows: field count, then every column, then uniqueness
-    t = time.perf_counter()
+    t = stages.start("rows")
     seen = {c["name"]: {} for c in columns if c.get("unique")}
     reasons = {}
+    tick = time.perf_counter()
+
+    def report():
+        stages.progress({"type": "rows", "rows": result["summary"]["rows"],
+                         "valid": len(result["valid_rows"]),
+                         "errors": len(result["error_rows"])})
+
     for row in reader:
+        if time.perf_counter() - tick > 0.05:
+            report()
+            tick = time.perf_counter()
         line = reader.line_num
         if not row:
             continue  # blank line
@@ -185,6 +205,7 @@ def run(contract_text, data, source="input.csv"):
                 "line": line, "row": row, "valid": not errors,
                 "errors": errors, "cells": cells})
 
+    report()
     s = result["summary"]
     s["valid"], s["errors"] = len(result["valid_rows"]), len(result["error_rows"])
     s["error_rate"] = round(s["errors"] / s["rows"], 4) if s["rows"] else 0.0
@@ -194,7 +215,7 @@ def run(contract_text, data, source="input.csv"):
                 f"{s['errors']} rejected"], t)
 
     # 6. route: valid rows and error rows to their own CSV outputs
-    t = time.perf_counter()
+    t = stages.start("route")
     ok_buf, err_buf = io.StringIO(), io.StringIO()
     ok, bad = csv.writer(ok_buf, **dialect), csv.writer(err_buf, **dialect)
     ok.writerow(names)

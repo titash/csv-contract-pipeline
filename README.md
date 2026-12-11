@@ -12,6 +12,8 @@ their line number and **every** reason they were rejected.
 <https://titash.github.io/csv-contract-pipeline/>
 (runs fully client-side with Pyodide; nothing is uploaded)
 
+![Data flow of a run](docs/gui-flow.png)
+
 ![Pipeline GUI with the blog example](docs/gui-errors.png)
 
 No dependencies: Python 3.10+ standard library only, for the
@@ -80,6 +82,14 @@ contract -> decode -> parse -> header -> rows -> route
 | rows | Field count, then each column, then `unique` | Row quarantined |
 | route | Valid rows and error rows to their own files | — |
 
+The **data flow** view draws the stages like an SSIS data flow: row
+counts on the arrows, a spinner on the step in progress, and an
+outcome icon on each step (passed, warning, failed, skipped, not run),
+with an outcomes summary underneath. Turn on **Slow motion** to watch
+small files go through step by step.
+
+![Run in progress](docs/gui-flow-running.png)
+
 A file-level failure (bad contract, wrong encoding, header drift)
 stops the run before anything is loaded. A row-level failure only
 quarantines that row, so a few bad rows don't block the good data.
@@ -92,6 +102,21 @@ The first failing check is the reason:
 A typo in the contract fails before any data is read:
 
 ![Contract typo](docs/gui-contract-typo.png)
+
+## Engines and performance
+
+The same contract runs on six engines that give identical output:
+the GUI pipeline, streaming Python, Polars, DuckDB, Rust and C#.
+
+| Engine | 1M rows | 10M rows |
+|---|---|---|
+| Rust | 1.3 s · 135 MB | 19.5 s · 1.0 GB |
+| DuckDB | 2.7 s · 0.9 GB | 29 s · 6.0 GB |
+| C# (.NET 10) | 3.4 s · 274 MB | 42 s · 1.0 GB |
+| Polars | 3.7 s · 1.1 GB | 48 s · 8.6 GB |
+| Python, streaming | 21.6 s · 121 MB | 229 s · 1.0 GB |
+
+Details, method and how to run it: [bench/README.md](bench/README.md).
 
 ## Examples
 
@@ -155,6 +180,11 @@ csv_contract/
   contract.py    load and check the contract itself
   pipeline.py    the stages, plus publish() to out/
   __main__.py    CLI
+csv_contract/engines/
+                 batch engines: stream, polars, duckdb
+engines/rust/    Rust engine
+engines/csharp/  C# engine
+bench/           data generator and benchmark
 app.py           GUI server (http.server)
 scripts/         build_site.py for the GitHub Pages build
 web/             GUI (plain HTML, CSS, JS)

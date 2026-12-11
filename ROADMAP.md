@@ -16,6 +16,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started
 - ✅ Landing / valid / quarantine / runs folder layout with a manifest
 - ✅ Local GUI: grid and raw-text editing, upload, per-cell trace
 - ✅ CLI with exit codes (0 clean, 1 rows quarantined, 2 run failed)
+- ✅ Six engines with identical output: Python (in memory and
+  streaming), Polars, DuckDB, Rust and C#, plus a benchmark
 - ✅ Unit tests and CI
 
 ## 1. Suggestions from the blog post
@@ -70,14 +72,23 @@ SQL Server `datetime2` takes 7 fractional digits; Python's `%f` reads 6.
 
 ### 1.5 Stream large files — 🟡
 
-The core reads one row at a time. The GUI and `run()` still keep rows
-in memory so they can be shown.
+See [bench/README.md](bench/README.md) for the numbers.
 
-- ⬜ A streaming mode that writes valid and error rows straight to
-  their files and keeps only counters in memory
+- ✅ A streaming Python engine that writes valid and error rows
+  straight to their files and keeps only counters in memory
+- ✅ Polars, DuckDB, Rust and C# engines with identical output,
+  checked by `tests/test_engines.py`
+- ✅ Benchmark at 100k, 1M and 10M rows (time and peak memory)
+- ⬜ Use the Rust engine from Python (PyO3) so the GUI and CLI get
+  its speed without a separate binary
+- ⬜ Polars and DuckDB: read the file once instead of twice (lines
+  and values), and use the streaming engine for multi-GB files
+- ⬜ Parallel streaming: split the file at line boundaries, validate
+  chunks on all cores, then do `unique` in a second pass
 - ⬜ Replace the in-memory `unique` set with a SQLite table for big
   files, or a Bloom filter with an exact second pass on "maybe seen"
-- ⬜ Benchmark: 1 GB file, memory flat, rows per second recorded
+- ⬜ Fail fast: stop after N errors or once the error rate passes a
+  threshold, instead of reading the whole file
 
 ## 2. Make it a real ingestion service
 
@@ -120,7 +131,10 @@ data quality, observability).
 - ⬜ Infer a first draft contract from a sample file
 - ⬜ Show the contract diff and version bump between two runs
 - ⬜ Runs history page from `out/runs/*.json`
-- ⬜ Run fully in the browser (Pyodide) so it can be hosted on
-  GitHub Pages next to the blog post
-- ⬜ Port the validator to C# (.NET) with the same test cases, so both
-  implementations are checked against one shared set of samples
+- ✅ Run fully in the browser (Pyodide, in a Web Worker) on GitHub Pages
+- ✅ Port the validator to C# (.NET) and Rust, checked against the
+  same samples as the Python engines
+- ✅ SSIS-style data flow diagram with live row counts, the running
+  step, status icons and an outcomes summary
+- ⬜ Let the GUI run big files with the fast engines and show
+  rows per second on the diagram

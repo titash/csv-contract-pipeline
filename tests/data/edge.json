@@ -1,0 +1,16 @@
+{
+  "contract": "edge",
+  "version": "1.0.0",
+  "file": {"encoding": "utf-8", "delimiter": ",", "text_qualifier": "\"",
+           "escape_char": null, "has_header": true, "line_terminator": "\n",
+           "null_values": ["", "NULL"], "decimal_separator": ".", "skip_rows": 0},
+  "columns": [
+    {"name": "id", "type": "bigint", "nullable": false, "unique": true},
+    {"name": "small", "type": "tinyint", "nullable": true, "max": 200},
+    {"name": "amount", "type": "decimal", "precision": 6, "scale": 2, "nullable": true, "min": -10},
+    {"name": "flag", "type": "bit", "nullable": true},
+    {"name": "day", "type": "date", "format": "%d.%m.%Y", "nullable": true},
+    {"name": "code", "type": "char", "length": 3, "nullable": true, "pattern": "[A-Z]{3}"},
+    {"name": "note", "type": "nvarchar", "length": 5, "nullable": true, "unique": true}
+  ]
+}

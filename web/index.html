@@ -17,6 +17,7 @@
         <span>Example</span>
         <select id="sample"></select>
       </label>
+      <label class="slowmo" title="Pace the diagram so each step is visible on small files"><input type="checkbox" id="slowmo" checked> Slow motion</label>
       <button id="run" class="primary" title="Ctrl+Enter">Run pipeline</button>
     </div>
   </header>
@@ -52,8 +53,13 @@
     </section>
 
     <section class="panel results">
-      <h2>Pipeline</h2>
-      <ol id="stages" class="stages"></ol>
+      <h2>Pipeline
+        <span class="seg view-toggle" role="group" aria-label="Pipeline view">
+          <button id="view-flow" class="active">Data flow</button><button id="view-stages">Stages</button>
+        </span>
+      </h2>
+      <div id="flow" class="flow-wrap"></div>
+      <ol id="stages" class="stages hidden"></ol>
 
       <div id="summary" class="summary hidden">
         <div class="tile"><span id="s-rows">0</span><label>rows</label></div>
@@ -84,6 +90,7 @@
     </section>
   </main>
   <script src="config.js"></script>
+  <script src="flow.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

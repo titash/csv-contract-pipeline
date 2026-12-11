@@ -3,11 +3,15 @@
 This is the validator from the blog post, split into small steps so the
 pipeline can show *why* a value passed or failed. Every check appends a
 step to a trace list; the first failing step's message is the error.
+
+The rules are written so other engines (Polars, DuckDB, Rust, C#) can
+implement them exactly: ASCII digits only, no exponents in decimals,
+and messages quote the raw text from the file.
 """
 
 import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 INT_RANGES = {
     "tinyint": (0, 255),
@@ -18,6 +22,46 @@ INT_RANGES = {
 TEXT_TYPES = ("varchar", "nvarchar", "char", "nchar")
 DATE_TYPES = ("date", "datetime2")
 KNOWN_TYPES = (*INT_RANGES, "decimal", "bit", *DATE_TYPES, *TEXT_TYPES)
+INT_RE = re.compile(r"[+-]?[0-9]+")
+DECIMAL_RE = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)")
+
+
+def date_shape(fmt):
+    """A regex for the text shape a strptime format accepts.
+
+    Engines other than Python parse dates with their own libraries,
+    which differ at the edges (digits in %f, one-digit days). Every
+    engine first checks this shape, so they all accept the same text.
+    """
+    parts = {"%Y": "[0-9]{4}", "%m": "[0-9]{1,2}", "%d": "[0-9]{1,2}",
+             "%H": "[0-9]{1,2}", "%M": "[0-9]{1,2}", "%S": "[0-9]{1,2}",
+             "%f": "[0-9]{1,6}", "%%": "%"}
+    out, i = [], 0
+    while i < len(fmt):
+        tok = fmt[i:i + 2]
+        if tok in parts:
+            out.append(parts[tok])
+            i += 2
+        elif fmt[i] == "%":
+            raise ValueError(f"format token {tok} is not supported by "
+                             "the batch engines")
+        else:
+            out.append(re.escape(fmt[i]))
+            i += 1
+    return "".join(out)
+
+
+_SHAPES = {}
+
+
+def _date_shape(fmt):
+    """Same text shape check the batch engines use (ASCII digits only)."""
+    if fmt not in _SHAPES:
+        try:
+            _SHAPES[fmt] = re.compile(date_shape(fmt))
+        except ValueError:  # token only Python understands: skip the shape
+            _SHAPES[fmt] = re.compile(r"(?s).*")
+    return _SHAPES[fmt]
 
 
 def _step(trace, check, ok, detail=""):
@@ -44,21 +88,20 @@ def check_value(raw, col, file_cfg):
     _step(trace, "null", True, "has a value")
 
     if kind in INT_RANGES:
-        if not _step(trace, "type", bool(re.fullmatch(r"[+-]?\d+", raw)),
+        if not _step(trace, "type", bool(INT_RE.fullmatch(raw)),
                      f"must be a whole number ({kind})"):
             return f"{name}: '{raw}' is not an {kind}", trace
         lo, hi = INT_RANGES[kind]
         value = int(raw)
         if not _step(trace, "range", lo <= value <= hi, f"must be within the {kind} range"):
-            return f"{name}: {value} is outside the {kind} range", trace
+            return f"{name}: {raw} is outside the {kind} range", trace
 
     elif kind == "decimal":
         sep = file_cfg.get("decimal_separator", ".")
-        try:
-            value = Decimal(raw.replace(sep, "."))
-            ok = value.is_finite()
-        except InvalidOperation:
-            ok = False
+        text = raw.replace(sep, ".") if sep != "." else raw
+        ok = bool(DECIMAL_RE.fullmatch(text))
+        if ok:
+            value = Decimal(text)
         if not _step(trace, "type", ok, "must be a decimal number"):
             return f"{name}: '{raw}' is not a decimal", trace
         p, s = col.get("precision", 18), col.get("scale", 0)
@@ -77,8 +120,8 @@ def check_value(raw, col, file_cfg):
         default = "%Y-%m-%d" if kind == "date" else "%Y-%m-%d %H:%M:%S"
         fmt = col.get("format", default)
         try:
-            value = datetime.strptime(raw, fmt)
-            ok = True
+            ok = bool(_date_shape(fmt).fullmatch(raw))
+            value = datetime.strptime(raw, fmt) if ok else None
         except ValueError:
             ok = False
         if not _step(trace, "format", ok, f"must be a real date in {fmt}"):
@@ -105,8 +148,8 @@ def check_value(raw, col, file_cfg):
 
     if "min" in col:
         if not _step(trace, "min", value >= col["min"], f"must be >= {col['min']}"):
-            return f"{name}: {value} is below the minimum {col['min']}", trace
+            return f"{name}: {raw} is below the minimum {col['min']}", trace
     if "max" in col:
         if not _step(trace, "max", value <= col["max"], f"must be <= {col['max']}"):
-            return f"{name}: {value} is above the maximum {col['max']}", trace
+            return f"{name}: {raw} is above the maximum {col['max']}", trace
     return None, trace
