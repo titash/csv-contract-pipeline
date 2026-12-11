@@ -10,6 +10,67 @@ const STAGES = [
 ];
 
 const $ = (id) => document.getElementById(id);
+const CONFIG = window.CSV_CONFIG || { mode: "server" };
+
+// ---------- Backend: the Python server, or Python in the browser ----------
+// In "browser" mode (the GitHub Pages build) the same csv_contract
+// package runs in Pyodide, so nothing leaves the visitor's machine.
+
+let pyodideReady = null;
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(`could not load ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+function startPyodide() {
+  if (pyodideReady) return pyodideReady;
+  pyodideReady = (async () => {
+    $("stages").innerHTML = `<li class="banner">Loading Python in your browser (about 10 MB, cached after the first visit)…</li>`;
+    await loadScript(CONFIG.pyodide + "pyodide.js");
+    const py = await loadPyodide({ indexURL: CONFIG.pyodide });
+    py.FS.mkdirTree("/app/csv_contract");
+    for (const name of CONFIG.pyFiles) {
+      const code = await (await fetch(`py/csv_contract/${name}`)).text();
+      py.FS.writeFile(`/app/csv_contract/${name}`, code);
+    }
+    py.runPython(`
+import sys, json
+sys.path.insert(0, "/app")
+from csv_contract import run as _run
+
+def run_json(contract, data, source):
+    if not isinstance(data, str):
+        data = bytes(data.to_py())
+    return json.dumps(_run(contract, data, source))
+`);
+    return py.globals.get("run_json");
+  })();
+  return pyodideReady;
+}
+
+const api = {
+  async samples() {
+    const res = await fetch(CONFIG.mode === "browser" ? "samples.json" : "api/samples");
+    return res.json();
+  },
+  async run(body) {
+    if (CONFIG.mode !== "browser") {
+      const res = await fetch("api/run", { method: "POST", body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+    const runJson = await startPyodide();
+    const data = body.csv_b64
+      ? Uint8Array.from(atob(body.csv_b64), (c) => c.charCodeAt(0))
+      : body.csv;
+    return JSON.parse(runJson(body.contract, data, body.source));
+  },
+};
 const state = {
   samples: [],
   text: "",
@@ -181,9 +242,7 @@ async function runPipeline() {
   const body = { contract: $("contract-text").value, source: state.source };
   if (state.upload) body.csv_b64 = state.upload.b64; else body.csv = state.text;
   try {
-    const res = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || res.statusText);
+    const data = await api.run(body);
     state.result = data;
     renderResult(data);
   } catch (err) {
@@ -253,7 +312,9 @@ function renderResult(r) {
   $("dl-errors").disabled = failed || !r.error_rows.length;
   $("dl-valid").disabled = failed;
   const o = r.outputs || {};
-  $("outputs").innerHTML = Object.entries(o).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join("<br>");
+  $("outputs").innerHTML = CONFIG.mode === "browser"
+    ? "Runs entirely in your browser with Pyodide. Nothing is uploaded."
+    : Object.entries(o).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join("<br>");
   if (state.mode === "grid") renderGrid();
 }
 
@@ -354,7 +415,7 @@ async function init() {
   $("dl-errors").onclick = () => state.result && download(state.source.replace(/\.[^.]+$/, "") + ".errors.csv", state.result.errors_csv);
   $("dl-valid").onclick = () => state.result && download(state.source.replace(/\.[^.]+$/, "") + ".valid.csv", state.result.valid_csv);
 
-  state.samples = await (await fetch("/api/samples")).json();
+  state.samples = await api.samples();
   $("sample").innerHTML = state.samples.map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join("");
   $("sample").onchange = (e) => loadSample(e.target.value);
   renderStages({ stages: [] });
