@@ -112,11 +112,18 @@ data quality, observability).
 - ⬜ Idempotency: the run key is the object's ETag, so a redelivered
   message doesn't load the same file twice
 
-### 2.3 Load the valid rows — ⬜
+### 2.3 Load the valid rows — 🟡
 
-- ⬜ PostgreSQL `COPY` and SQL Server bulk insert into a staging table
-- ⬜ Generate the `CREATE TABLE` from the contract (types map 1:1)
-- ⬜ Load and mark the run as loaded in one transaction
+- ✅ `destination` section in the contract: Postgres and MySQL, modes
+  append, truncate, upsert and replace, optional errors table
+- ✅ Generate the `CREATE TABLE` from the contract's types
+- ✅ Postgres `COPY` (staging table for upserts), MySQL batched inserts
+- ✅ Load in one transaction; tested against real Postgres and MySQL
+- ⬜ SQL Server (bulk copy), SQLite and DuckDB destinations
+- ⬜ A `runs` table recording each load (file, counts, contract version)
+- ⬜ Load from the fast engines' output so 10M-row files load too
+- ⬜ A Load button in the GUI when the server has a database configured
+- ⬜ Credentials from a secrets store instead of environment variables
 
 ### 2.4 Observability and runbook — ⬜
 

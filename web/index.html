@@ -73,6 +73,7 @@
         <button class="tab active" data-tab="errors-pane">Error records <b id="n-errors"></b></button>
         <button class="tab" data-tab="valid-pane">Valid rows <b id="n-valid"></b></button>
         <button class="tab" data-tab="trace-pane">Row trace</button>
+        <button class="tab hidden" data-tab="dest-pane" id="dest-tab">Destination</button>
       </nav>
       <div id="errors-pane" class="pane active">
         <div class="toolbar"><span class="spacer"></span><button id="dl-errors" class="ghost" disabled>Download errors.csv</button></div>
@@ -85,6 +86,10 @@
       <div id="trace-pane" class="pane">
         <p class="hint">Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.</p>
         <div id="trace"></div>
+      </div>
+      <div id="dest-pane" class="pane">
+        <p class="hint" id="dest-about"></p>
+        <ol id="dest-steps" class="sql-steps"></ol>
       </div>
       <p id="outputs" class="hint"></p>
     </section>

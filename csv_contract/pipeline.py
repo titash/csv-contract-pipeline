@@ -87,6 +87,9 @@ def run(contract_text, data, source="input.csv", progress=None):
     result["columns"] = names
     result["contract"] = {"name": contract["contract"],
                           "version": contract["version"]}
+    if "destination" in contract:
+        from .destination import plan
+        result["destination"] = plan(contract)
     stages.add("contract", "ok",
                [f"{contract['contract']} v{contract['version']}, "
                 f"{len(columns)} columns"], t)

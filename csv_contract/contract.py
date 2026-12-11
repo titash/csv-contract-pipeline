@@ -48,6 +48,9 @@ def check_contract(contract):
     for key in ("contract", "version", "file", "columns"):
         if key not in contract:
             problems.append(f"missing top-level key '{key}'")
+    if "destination" in contract:
+        from .destination import check_destination
+        problems.extend(check_destination(contract["destination"]))
     file_cfg = contract.get("file", {})
     if isinstance(file_cfg, dict):
         _check_keys(file_cfg, FILE_KEYS, "file", problems)

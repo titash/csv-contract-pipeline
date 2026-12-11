@@ -378,6 +378,7 @@ function renderResult(r) {
       `<tr><td class="num">${n + 1}</td>${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`));
     renderTrace(r);
   }
+  renderDestination(r);
   $("dl-errors").disabled = failed || !r.error_rows.length;
   $("dl-valid").disabled = failed;
   const o = r.outputs || {};
@@ -385,6 +386,22 @@ function renderResult(r) {
     ? "Runs entirely in your browser with Pyodide. Nothing is uploaded."
     : Object.entries(o).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join("<br>");
   if (state.mode === "grid") renderGrid();
+}
+
+function renderDestination(r) {
+  const d = r.destination;
+  const tab = $("dest-tab");
+  tab.classList.toggle("hidden", !d);
+  if (!d) {
+    if (tab.classList.contains("active")) document.querySelector('[data-tab="errors-pane"]').click();
+    return;
+  }
+  const valid = r.summary ? r.summary.valid : 0, errs = r.summary ? r.summary.errors : 0;
+  $("dest-about").innerHTML =
+    `<b>${esc(d.dialect)}</b> · table <code>${esc(d.table)}</code> · mode <b>${esc(d.mode)}</b>. ` +
+    `A load would write ${fmt(valid)} valid rows${errs ? ` and ${fmt(errs)} rejected rows to the errors table` : ""}, in one transaction. ` +
+    `This page only shows the SQL. Run the load with <code>python -m csv_contract CONTRACT CSV --load</code> or Docker (see the README).`;
+  $("dest-steps").innerHTML = d.steps.map((s) => `<li><pre>${esc(s)}</pre></li>`).join("");
 }
 
 function renderTrace(r) {

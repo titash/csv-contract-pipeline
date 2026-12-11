@@ -103,6 +103,54 @@ A typo in the contract fails before any data is read:
 
 ![Contract typo](docs/gui-contract-typo.png)
 
+## Load into a database
+
+Add a `destination` section to the contract and pass `--load`. Valid
+rows go into the table, and rejected rows can go into an errors table,
+all in one transaction.
+
+```json
+"destination": {
+  "type": "postgres",
+  "url": "env:CSV_DB_URL",
+  "table": "customers",
+  "mode": "upsert",
+  "key": ["customer_id"],
+  "create_table": true,
+  "errors_table": "customers_errors"
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `type` | `postgres` or `mysql` |
+| `url` | A database URL, or `env:NAME` to read it from a variable |
+| `schema`, `table` | Where the rows go |
+| `mode` | `append`, `truncate` (empty first), `upsert` (on `key`), `replace` (drop and recreate) |
+| `key` | Upsert key; defaults to the `unique` columns |
+| `create_table` | Create the table from the contract's types if missing |
+| `errors_table` | Optional table for rejected rows: line, raw record as JSON, reasons |
+| `batch_size` | Rows per insert batch (MySQL) |
+
+Contract types map to each database: `decimal(12,2)` becomes
+`NUMERIC(12,2)` or `DECIMAL(12,2)`, `bit` becomes `BOOLEAN`,
+`datetime2` becomes `TIMESTAMP(6)` or `DATETIME(6)`, and so on.
+Postgres loads with `COPY` (through a staging table for upserts).
+MySQL uses batched inserts with `ON DUPLICATE KEY UPDATE`.
+
+```sh
+pip install -r requirements-db.txt
+export CSV_DB_URL=postgresql://csv:csv@localhost:5432/csvdb
+python -m csv_contract contracts/customers-postgres.json \
+    samples/customers.csv --load
+```
+
+With Docker, `docker compose --profile db up -d` starts Postgres
+and MySQL next to the app. The GUI shows the SQL a load would run in
+the **Destination** tab, but doesn't connect to databases itself.
+
+![Destination SQL](docs/gui-destination.png)
+
 ## Engines and performance
 
 The same contract runs on six engines that give identical output:

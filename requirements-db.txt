@@ -1,0 +1,3 @@
+# Database drivers for destination loads
+psycopg[binary]>=3.2,<4
+PyMySQL>=1.1,<2

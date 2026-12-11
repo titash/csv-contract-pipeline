@@ -11,6 +11,8 @@ services:
       # 1 = nothing written to disk, uploads capped at 1 MB.
       # Keep it on whenever the app is reachable from the internet.
       CSV_PUBLIC: "${CSV_PUBLIC:-0}"
+      # Used by contracts whose destination url is env:CSV_DB_URL
+      CSV_DB_URL: "${CSV_DB_URL:-postgresql://csv:csv@postgres:5432/csvdb}"
     volumes:
       - runs:/data
     read_only: true
@@ -20,5 +22,40 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
 
+  # Databases for destination loads:
+  #   docker compose --profile db up -d
+  #   docker compose run --rm csv-pipeline python -m csv_contract \
+  #     contracts/customers-postgres.json samples/customers.csv --load --out /data
+  postgres:
+    image: postgres:17
+    profiles: [db]
+    environment:
+      POSTGRES_USER: csv
+      POSTGRES_PASSWORD: csv
+      POSTGRES_DB: csvdb
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U csv -d csvdb"]
+      interval: 5s
+      retries: 20
+
+  mysql:
+    image: mysql:8.4
+    profiles: [db]
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: csvdb
+      MYSQL_USER: csv
+      MYSQL_PASSWORD: csv
+    ports: ["127.0.0.1:3306:3306"]
+    volumes: [mysqldata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ucsv", "-pcsv"]
+      interval: 5s
+      retries: 30
+
 volumes:
   runs:
+  pgdata:
+  mysqldata:

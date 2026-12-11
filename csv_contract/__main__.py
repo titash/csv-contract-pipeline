@@ -15,6 +15,9 @@ def main(argv=None):
     ap.add_argument("csv", help="path to the CSV file")
     ap.add_argument("--out", default="out",
                     help="output folder (default: out)")
+    ap.add_argument("--load", action="store_true",
+                    help="load valid rows into the contract's destination")
+    ap.add_argument("--db-url", help="database URL (overrides the contract)")
     args = ap.parse_args(argv)
 
     raw = Path(args.csv).read_bytes()
@@ -33,6 +36,22 @@ def main(argv=None):
     print(f"\n{s['valid']} valid rows -> {written['valid']}")
     if "quarantine" in written:
         print(f"{s['errors']} error rows -> {written['quarantine']}")
+    if args.load:
+        from .contract import load_contract
+        from .destination import load, read_errors, read_valid
+        c = load_contract(contract)
+        if "destination" not in c:
+            print("--load: the contract has no destination section")
+            return 2
+        cfg = c["file"]
+        errors = (read_errors(written["quarantine"], cfg)
+                  if "quarantine" in written else ())
+        done = load(c, read_valid(written["valid"], cfg), errors,
+                    run_id=result["run_id"], url=args.db_url)
+        print(f"loaded {done['loaded']} rows into {done['table']} "
+              f"({done['dialect']}, {done['mode']})"
+              + (f", {done['errors_loaded']} rejected rows into the errors table"
+                 if done["errors_loaded"] else ""))
     return 0 if not s["errors"] else 1
 
 

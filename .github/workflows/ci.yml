@@ -59,3 +59,46 @@ jobs:
         run: python -m unittest tests.test_engines -v
       - name: Small benchmark
         run: python bench/run.py 100000 --repeat 1
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: csv
+          POSTGRES_PASSWORD: csv
+          POSTGRES_DB: csvdb
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U csv -d csvdb"
+          --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: csvdb
+          MYSQL_USER: csv
+          MYSQL_PASSWORD: csv
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ucsv -pcsv"
+          --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-db.txt
+      - name: Load into Postgres and MySQL in every mode
+        env:
+          TEST_PG_URL: postgresql://csv:csv@localhost:5432/csvdb
+          TEST_MYSQL_URL: mysql://csv:csv@127.0.0.1:3306/csvdb
+        run: python -m unittest tests.test_destination -v
+      - name: CLI load
+        env:
+          CSV_DB_URL: postgresql://csv:csv@localhost:5432/csvdb
+        run: |
+          set +e
+          python -m csv_contract contracts/customers-postgres.json \
+            samples/customers.csv --load
+          test $? -eq 1
