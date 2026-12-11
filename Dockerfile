@@ -9,6 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN useradd --create-home --uid 10001 app \
     && mkdir /data && chown app /data
 WORKDIR /app
+COPY requirements-db.txt .
+RUN pip install --no-cache-dir -r requirements-db.txt
 COPY --chown=app csv_contract/ csv_contract/
 COPY --chown=app contracts/ contracts/
 COPY --chown=app samples/ samples/

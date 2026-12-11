@@ -1,17 +1,51 @@
 [
-  {"id": "blog", "title": "Customers: the blog example",
-   "about": "The file from the blog post, with six deliberate problems.",
-   "contract": "customers.json", "csv": "customers.csv"},
-  {"id": "clean", "title": "Customers: a clean file",
-   "about": "Every row passes. Nulls, NULL and a quoted delimiter are fine.",
-   "contract": "customers.json", "csv": "customers-clean.csv"},
-  {"id": "drift", "title": "Customers: header drift",
-   "about": "The source renamed email to e_mail. The header stage stops the run.",
-   "contract": "customers.json", "csv": "customers-header-drift.csv"},
-  {"id": "typo", "title": "Customers: typo in the contract",
-   "about": "The contract says tpye instead of type. It fails before any data is read.",
-   "contract": "customers-typo.json", "csv": "customers.csv"},
-  {"id": "orders", "title": "Orders: pipes, comma decimals, banner rows",
-   "about": "Delimiter |, decimal comma, N/A as null, two banner rows to skip, dd.mm.yyyy dates.",
-   "contract": "orders.json", "csv": "orders.csv"}
+  {
+    "id": "blog",
+    "title": "Customers: the blog example",
+    "about": "The file from the blog post, with six deliberate problems.",
+    "contract": "customers.json",
+    "csv": "customers.csv"
+  },
+  {
+    "id": "clean",
+    "title": "Customers: a clean file",
+    "about": "Every row passes. Nulls, NULL and a quoted delimiter are fine.",
+    "contract": "customers.json",
+    "csv": "customers-clean.csv"
+  },
+  {
+    "id": "pg",
+    "title": "Customers: load into Postgres (upsert)",
+    "about": "The contract has a destination. See the Destination tab for the SQL; run the load with the CLI or Docker.",
+    "contract": "customers-postgres.json",
+    "csv": "customers.csv"
+  },
+  {
+    "id": "mysql",
+    "title": "Customers: load into MySQL (upsert)",
+    "about": "Same contract with a MySQL destination. See the Destination tab for the SQL.",
+    "contract": "customers-mysql.json",
+    "csv": "customers.csv"
+  },
+  {
+    "id": "drift",
+    "title": "Customers: header drift",
+    "about": "The source renamed email to e_mail. The header stage stops the run.",
+    "contract": "customers.json",
+    "csv": "customers-header-drift.csv"
+  },
+  {
+    "id": "typo",
+    "title": "Customers: typo in the contract",
+    "about": "The contract says tpye instead of type. It fails before any data is read.",
+    "contract": "customers-typo.json",
+    "csv": "customers.csv"
+  },
+  {
+    "id": "orders",
+    "title": "Orders: pipes, comma decimals, banner rows",
+    "about": "Delimiter |, decimal comma, N/A as null, two banner rows to skip, dd.mm.yyyy dates.",
+    "contract": "orders.json",
+    "csv": "orders.csv"
+  }
 ]

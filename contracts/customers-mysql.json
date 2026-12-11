@@ -1,0 +1,76 @@
+{
+  "contract": "customers",
+  "version": "1.0.0",
+  "file": {
+    "encoding": "utf-8",
+    "delimiter": ";",
+    "text_qualifier": "\"",
+    "escape_char": null,
+    "has_header": true,
+    "line_terminator": "\n",
+    "null_values": [
+      "",
+      "NULL"
+    ],
+    "decimal_separator": ".",
+    "skip_rows": 0
+  },
+  "columns": [
+    {
+      "name": "customer_id",
+      "type": "bigint",
+      "nullable": false,
+      "unique": true
+    },
+    {
+      "name": "first_name",
+      "type": "nvarchar",
+      "length": 50,
+      "nullable": false
+    },
+    {
+      "name": "email",
+      "type": "varchar",
+      "length": 254,
+      "nullable": true,
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    {
+      "name": "age",
+      "type": "int",
+      "nullable": true,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "name": "balance",
+      "type": "decimal",
+      "precision": 12,
+      "scale": 2,
+      "nullable": false
+    },
+    {
+      "name": "is_active",
+      "type": "bit",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "type": "datetime2",
+      "format": "%Y-%m-%d %H:%M:%S.%f",
+      "nullable": false
+    }
+  ],
+  "destination": {
+    "type": "mysql",
+    "url": "env:CSV_DB_URL",
+    "table": "customers",
+    "mode": "upsert",
+    "key": [
+      "customer_id"
+    ],
+    "create_table": true,
+    "errors_table": "customers_errors",
+    "batch_size": 5000
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "meta": {
+    "cpu": "x86_64",
+    "cores": 4,
+    "python": "3.13.18"
+  },
+  "results": [
+    {
+      "rows": 100000,
+      "engine": "python",
+      "mb": 7.3,
+      "sec": 2.52,
+      "peak_mb": 142,
+      "rows_per_sec": 39733,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 100000,
+      "engine": "stream",
+      "mb": 7.3,
+      "sec": 2.1,
+      "peak_mb": 29,
+      "rows_per_sec": 47513,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 100000,
+      "engine": "polars",
+      "mb": 7.3,
+      "sec": 0.53,
+      "peak_mb": 222,
+      "rows_per_sec": 188911,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 100000,
+      "engine": "duckdb",
+      "mb": 7.3,
+      "sec": 0.62,
+      "peak_mb": 220,
+      "rows_per_sec": 160450,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 100000,
+      "engine": "rust",
+      "mb": 7.3,
+      "sec": 0.12,
+      "peak_mb": 14,
+      "rows_per_sec": 859654,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 100000,
+      "engine": "csharp",
+      "mb": 7.3,
+      "sec": 0.93,
+      "peak_mb": 130,
+      "rows_per_sec": 107122,
+      "counts": {
+        "rows": 100000,
+        "valid": 97054,
+        "errors": 2946
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "python",
+      "mb": 74.6,
+      "sec": 26.35,
+      "peak_mb": 1150,
+      "rows_per_sec": 37944,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "stream",
+      "mb": 74.6,
+      "sec": 21.55,
+      "peak_mb": 121,
+      "rows_per_sec": 46402,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "polars",
+      "mb": 74.6,
+      "sec": 3.68,
+      "peak_mb": 1140,
+      "rows_per_sec": 271909,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "duckdb",
+      "mb": 74.6,
+      "sec": 2.74,
+      "peak_mb": 911,
+      "rows_per_sec": 364881,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "rust",
+      "mb": 74.6,
+      "sec": 1.32,
+      "peak_mb": 135,
+      "rows_per_sec": 760271,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 1000000,
+      "engine": "csharp",
+      "mb": 74.6,
+      "sec": 3.42,
+      "peak_mb": 274,
+      "rows_per_sec": 292467,
+      "counts": {
+        "rows": 1000000,
+        "valid": 970136,
+        "errors": 29864
+      }
+    },
+    {
+      "rows": 10000000,
+      "engine": "python",
+      "skipped": true
+    },
+    {
+      "rows": 10000000,
+      "engine": "stream",
+      "mb": 765.5,
+      "sec": 229.24,
+      "peak_mb": 1069,
+      "rows_per_sec": 43623,
+      "counts": {
+        "rows": 10000000,
+        "valid": 9699934,
+        "errors": 300066
+      }
+    },
+    {
+      "rows": 10000000,
+      "engine": "polars",
+      "mb": 765.5,
+      "sec": 48.03,
+      "peak_mb": 8555,
+      "rows_per_sec": 208212,
+      "counts": {
+        "rows": 10000000,
+        "valid": 9699934,
+        "errors": 300066
+      }
+    },
+    {
+      "rows": 10000000,
+      "engine": "duckdb",
+      "mb": 765.5,
+      "sec": 29.04,
+      "peak_mb": 5992,
+      "rows_per_sec": 344318,
+      "counts": {
+        "rows": 10000000,
+        "valid": 9699934,
+        "errors": 300066
+      }
+    },
+    {
+      "rows": 10000000,
+      "engine": "rust",
+      "mb": 765.5,
+      "sec": 19.51,
+      "peak_mb": 1026,
+      "rows_per_sec": 512681,
+      "counts": {
+        "rows": 10000000,
+        "valid": 9699934,
+        "errors": 300066
+      }
+    },
+    {
+      "rows": 10000000,
+      "engine": "csharp",
+      "mb": 765.5,
+      "sec": 42.0,
+      "peak_mb": 1006,
+      "rows_per_sec": 238117,
+      "counts": {
+        "rows": 10000000,
+        "valid": 9699934,
+        "errors": 300066
+      }
+    }
+  ]
+}

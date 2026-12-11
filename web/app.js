@@ -16,40 +16,47 @@ const CONFIG = window.CSV_CONFIG || { mode: "server" };
 // In "browser" mode (the GitHub Pages build) the same csv_contract
 // package runs in Pyodide, so nothing leaves the visitor's machine.
 
-let pyodideReady = null;
+let worker = null;
+let workerReady = null;
+let runSeq = 0;
+const pending = new Map();
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(`could not load ${src}`));
-    document.head.appendChild(s);
+function startWorker() {
+  if (workerReady) return workerReady;
+  worker = new Worker("pyodide-worker.js", { type: "module" });
+  workerReady = new Promise((resolve, reject) => {
+    worker.onmessage = ({ data: m }) => {
+      if (m.type === "ready") return resolve();
+      const p = pending.get(m.id);
+      if (!p) { if (m.type === "error") reject(new Error(m.error)); return; }
+      if (m.type === "event") p.onEvent(m.event);
+      else if (m.type === "result") { pending.delete(m.id); p.resolve(m.result); }
+      else if (m.type === "error") { pending.delete(m.id); p.reject(new Error(m.error)); }
+    };
+    worker.onerror = (e) => reject(new Error(e.message || "worker failed"));
   });
+  worker.postMessage({ type: "init", config: CONFIG });
+  return workerReady;
 }
 
-function startPyodide() {
-  if (pyodideReady) return pyodideReady;
-  pyodideReady = (async () => {
-    $("stages").innerHTML = `<li class="banner">Loading Python in your browser (about 10 MB, cached after the first visit)…</li>`;
-    await loadScript(CONFIG.pyodide + "pyodide.js");
-    const py = await loadPyodide({ indexURL: CONFIG.pyodide });
-    py.FS.mkdirTree("/app/csv_contract");
-    for (const name of CONFIG.pyFiles) {
-      const code = await (await fetch(`py/csv_contract/${name}`)).text();
-      py.FS.writeFile(`/app/csv_contract/${name}`, code);
+async function readNdjson(res, onEvent) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      if (!line.trim()) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === "result") result = ev.result; else onEvent(ev);
     }
-    py.runPython(`
-import sys, json
-sys.path.insert(0, "/app")
-from csv_contract import run as _run
-
-def run_json(contract, data, source):
-    if not isinstance(data, str):
-        data = bytes(data.to_py())
-    return json.dumps(_run(contract, data, source))
-`);
-    return py.globals.get("run_json");
-  })();
-  return pyodideReady;
+    if (done) break;
+  }
+  if (!result) throw new Error("the run ended without a result");
+  return result;
 }
 
 const api = {
@@ -57,20 +64,29 @@ const api = {
     const res = await fetch(CONFIG.mode === "browser" ? "samples.json" : "api/samples");
     return res.json();
   },
-  async run(body) {
+  // Runs the pipeline and calls onEvent for every progress event.
+  async run(body, onEvent) {
     if (CONFIG.mode !== "browser") {
-      const res = await fetch("api/run", { method: "POST", body: JSON.stringify(body) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || res.statusText);
-      return data;
+      const res = await fetch("api/run-stream", { method: "POST", body: JSON.stringify(body) });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || res.statusText);
+      }
+      return readNdjson(res, onEvent);
     }
-    const runJson = await startPyodide();
+    if (!workerReady) onEvent({ type: "loading" });
+    await startWorker();
     const data = body.csv_b64
       ? Uint8Array.from(atob(body.csv_b64), (c) => c.charCodeAt(0))
       : body.csv;
-    return JSON.parse(runJson(body.contract, data, body.source));
+    const id = ++runSeq;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject, onEvent });
+      worker.postMessage({ type: "run", id, contract: body.contract, data, source: body.source });
+    });
   },
 };
+
 const state = {
   samples: [],
   text: "",
@@ -236,20 +252,68 @@ function setMode(mode) {
 
 // ---------- Running the pipeline ----------
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let flow = null;
+let runToken = 0;
+
+function drawFlow() { $("flow").innerHTML = renderFlow(flow || newFlow()); }
+
+// Progress events arrive faster than the eye can follow on small files.
+// In slow motion each step stays on screen for a moment; the counts and
+// order are the real ones from the run.
+function makePacer(token) {
+  const queue = [];
+  let busy = false, idle = Promise.resolve();
+  let release = null;
+  const slow = () => $("slowmo").checked;
+  async function pump() {
+    busy = true;
+    while (queue.length && token === runToken) {
+      const e = queue.shift();
+      if (e.type === "loading") {
+        flow.sub.contract = "loading Python…";
+        flow.status.contract = "running";
+      } else if (e.type === "rows") {
+        flow.rows = e.rows; flow.valid = e.valid; flow.errors = e.errors;
+        flow.sub.rows = `${fmt(e.rows)} checked · ${fmt(e.errors)} rejected`;
+      } else if (e.type === "stage") {
+        flowFromStages(flow, e);
+      }
+      drawFlow();
+      if (slow() && e.type === "stage") await sleep(e.status === "running" ? 380 : 120);
+    }
+    busy = false;
+    if (release && !queue.length) { release(); release = null; }
+  }
+  return {
+    push(e) { queue.push(e); if (!busy) pump(); },
+    drained() { return busy || queue.length ? new Promise((r) => { release = r; }) : Promise.resolve(); },
+  };
+}
+
 async function runPipeline() {
   const btn = $("run");
   btn.disabled = true; btn.textContent = "Running…";
+  const token = ++runToken;
+  flow = newFlow();
+  drawFlow();
+  const pacer = makePacer(token);
   const body = { contract: $("contract-text").value, source: state.source };
   if (state.upload) body.csv_b64 = state.upload.b64; else body.csv = state.text;
   try {
-    const data = await api.run(body);
+    const data = await api.run(body, (e) => pacer.push(e));
+    await pacer.drained();
+    if (token !== runToken) return;
+    // Steps after a failure never ran
     state.result = data;
     renderResult(data);
   } catch (err) {
+    await pacer.drained();
     state.result = null;
     $("stages").innerHTML = `<li class="banner failed">Request failed: ${esc(err.message)}</li>`;
+    $("flow").innerHTML = `<p class="banner failed">Request failed: ${esc(err.message)}</p>`;
   } finally {
-    btn.disabled = false; btn.textContent = "Run pipeline";
+    if (token === runToken) { btn.disabled = false; btn.textContent = "Run pipeline"; }
   }
 }
 
@@ -271,6 +335,11 @@ function table(head, rows) {
 
 function renderResult(r) {
   renderStages(r);
+  flow = flow || newFlow();
+  const s0 = r.summary;
+  flow.rows = s0.rows; flow.valid = s0.valid; flow.errors = s0.errors;
+  r.stages.forEach((st) => flowFromStages(flow, st));
+  drawFlow();
   const failed = r.status === "failed";
   const s = r.summary;
   $("summary").classList.toggle("hidden", failed);
@@ -309,6 +378,7 @@ function renderResult(r) {
       `<tr><td class="num">${n + 1}</td>${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`));
     renderTrace(r);
   }
+  renderDestination(r);
   $("dl-errors").disabled = failed || !r.error_rows.length;
   $("dl-valid").disabled = failed;
   const o = r.outputs || {};
@@ -316,6 +386,22 @@ function renderResult(r) {
     ? "Runs entirely in your browser with Pyodide. Nothing is uploaded."
     : Object.entries(o).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join("<br>");
   if (state.mode === "grid") renderGrid();
+}
+
+function renderDestination(r) {
+  const d = r.destination;
+  const tab = $("dest-tab");
+  tab.classList.toggle("hidden", !d);
+  if (!d) {
+    if (tab.classList.contains("active")) document.querySelector('[data-tab="errors-pane"]').click();
+    return;
+  }
+  const valid = r.summary ? r.summary.valid : 0, errs = r.summary ? r.summary.errors : 0;
+  $("dest-about").innerHTML =
+    `<b>${esc(d.dialect)}</b> · table <code>${esc(d.table)}</code> · mode <b>${esc(d.mode)}</b>. ` +
+    `A load would write ${fmt(valid)} valid rows${errs ? ` and ${fmt(errs)} rejected rows to the errors table` : ""}, in one transaction. ` +
+    `This page only shows the SQL. Run the load with <code>python -m csv_contract CONTRACT CSV --load</code> or Docker (see the README).`;
+  $("dest-steps").innerHTML = d.steps.map((s) => `<li><pre>${esc(s)}</pre></li>`).join("");
 }
 
 function renderTrace(r) {
@@ -371,6 +457,15 @@ function bindTabs(container) {
 
 async function init() {
   document.querySelectorAll(".tabs").forEach(bindTabs);
+  const setView = (v) => {
+    $("view-flow").classList.toggle("active", v === "flow");
+    $("view-stages").classList.toggle("active", v === "stages");
+    $("flow").classList.toggle("hidden", v !== "flow");
+    $("stages").classList.toggle("hidden", v !== "stages");
+  };
+  $("view-flow").onclick = () => setView("flow");
+  $("view-stages").onclick = () => setView("stages");
+  drawFlow();
   $("mode-grid").onclick = () => setMode("grid");
   $("mode-text").onclick = () => setMode("text");
   $("csv-text").addEventListener("input", (e) => { state.text = e.target.value; if (state.upload) dropUpload(); });

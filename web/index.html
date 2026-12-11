@@ -17,6 +17,7 @@
         <span>Example</span>
         <select id="sample"></select>
       </label>
+      <label class="slowmo" title="Pace the diagram so each step is visible on small files"><input type="checkbox" id="slowmo" checked> Slow motion</label>
       <button id="run" class="primary" title="Ctrl+Enter">Run pipeline</button>
     </div>
   </header>
@@ -52,8 +53,13 @@
     </section>
 
     <section class="panel results">
-      <h2>Pipeline</h2>
-      <ol id="stages" class="stages"></ol>
+      <h2>Pipeline
+        <span class="seg view-toggle" role="group" aria-label="Pipeline view">
+          <button id="view-flow" class="active">Data flow</button><button id="view-stages">Stages</button>
+        </span>
+      </h2>
+      <div id="flow" class="flow-wrap"></div>
+      <ol id="stages" class="stages hidden"></ol>
 
       <div id="summary" class="summary hidden">
         <div class="tile"><span id="s-rows">0</span><label>rows</label></div>
@@ -67,6 +73,7 @@
         <button class="tab active" data-tab="errors-pane">Error records <b id="n-errors"></b></button>
         <button class="tab" data-tab="valid-pane">Valid rows <b id="n-valid"></b></button>
         <button class="tab" data-tab="trace-pane">Row trace</button>
+        <button class="tab hidden" data-tab="dest-pane" id="dest-tab">Destination</button>
       </nav>
       <div id="errors-pane" class="pane active">
         <div class="toolbar"><span class="spacer"></span><button id="dl-errors" class="ghost" disabled>Download errors.csv</button></div>
@@ -80,10 +87,15 @@
         <p class="hint">Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.</p>
         <div id="trace"></div>
       </div>
+      <div id="dest-pane" class="pane">
+        <p class="hint" id="dest-about"></p>
+        <ol id="dest-steps" class="sql-steps"></ol>
+      </div>
       <p id="outputs" class="hint"></p>
     </section>
   </main>
   <script src="config.js"></script>
+  <script src="flow.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
