@@ -23,3 +23,19 @@ jobs:
           python -m csv_contract contracts/customers.json \
             samples/customers.csv
           test $? -eq 1
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t csv-contract-pipeline .
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 8000:8000 \
+            -e CSV_PUBLIC=1 csv-contract-pipeline
+          for i in $(seq 1 20); do
+            curl -fs localhost:8000/healthz && break
+            sleep 1
+          done
+          curl -fs localhost:8000/api/samples > /dev/null
+          docker logs app

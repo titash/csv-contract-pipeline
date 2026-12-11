@@ -2,15 +2,19 @@
 
     python app.py            # then open http://localhost:8000
     python app.py --port 9000 --out out
+    python app.py --public   # for a public URL: nothing written to disk
 
 Every run is also written to the --out folder (landing / valid /
-quarantine / runs), the same layout the CLI uses.
+quarantine / runs), the same layout the CLI uses, unless --public is
+set. Settings can also come from the environment: CSV_HOST, CSV_PORT,
+CSV_OUT and CSV_PUBLIC=1 (used by the Docker image).
 """
 
 import argparse
 import base64
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,6 +25,7 @@ WEB = ROOT / "web"
 SAMPLES = ROOT / "samples"
 CONTRACTS = ROOT / "contracts"
 MAX_BODY = 20 * 1024 * 1024
+PUBLIC_MAX_BODY = 1 * 1024 * 1024
 
 
 def load_samples():
@@ -41,6 +46,9 @@ def load_samples():
 
 class Handler(BaseHTTPRequestHandler):
     out_dir = "out"
+    public = False
+    server_version = "csv-contract-pipeline"
+    sys_version = ""
 
     def _send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -53,6 +61,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/healthz":
+            return self._send(200, '{"ok": true}')
         if path == "/api/samples":
             return self._send(200, json.dumps(load_samples()))
         if path == "/":
@@ -69,8 +79,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/run":
             return self._send(404, '{"error": "not found"}')
         length = int(self.headers.get("Content-Length", 0))
-        if length > MAX_BODY:
-            return self._send(413, '{"error": "file too large for the GUI"}')
+        limit = PUBLIC_MAX_BODY if self.public else MAX_BODY
+        if length > limit:
+            mb = limit // (1024 * 1024)
+            return self._send(413, json.dumps(
+                {"error": f"file too large for the GUI (limit {mb} MB)"}))
         try:
             req = json.loads(self.rfile.read(length))
             if "csv_b64" in req:  # uploaded file: raw bytes, decoded by contract
@@ -81,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
             result = run(req["contract"], data, source=source)
         except (ValueError, KeyError, TypeError) as exc:
             return self._send(400, json.dumps({"error": str(exc)}))
-        result["outputs"] = publish(result, self.out_dir, data)
+        if not self.public:
+            result["outputs"] = publish(result, self.out_dir, data)
         return self._send(200, json.dumps(result))
 
     def log_message(self, fmt, *args):
@@ -90,13 +104,21 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--out", default="out", help="where runs are written")
+    env = os.environ.get
+    ap.add_argument("--host", default=env("CSV_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(env("CSV_PORT", "8000")))
+    ap.add_argument("--out", default=env("CSV_OUT", "out"),
+                    help="where runs are written")
+    ap.add_argument("--public", action="store_true",
+                    default=env("CSV_PUBLIC", "") in ("1", "true", "yes"),
+                    help="write nothing to disk and cap uploads at 1 MB")
     args = ap.parse_args()
     Handler.out_dir = args.out
+    Handler.public = args.public
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"CSV contract pipeline GUI on http://{args.host}:{args.port}")
+    mode = " (public mode: nothing is written to disk)" if args.public else ""
+    print(f"CSV contract pipeline GUI on http://{args.host}:{args.port}{mode}",
+          flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
