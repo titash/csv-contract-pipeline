@@ -1,0 +1,17 @@
+[
+  {"id": "blog", "title": "Customers: the blog example",
+   "about": "The file from the blog post, with six deliberate problems.",
+   "contract": "customers.json", "csv": "customers.csv"},
+  {"id": "clean", "title": "Customers: a clean file",
+   "about": "Every row passes. Nulls, NULL and a quoted delimiter are fine.",
+   "contract": "customers.json", "csv": "customers-clean.csv"},
+  {"id": "drift", "title": "Customers: header drift",
+   "about": "The source renamed email to e_mail. The header stage stops the run.",
+   "contract": "customers.json", "csv": "customers-header-drift.csv"},
+  {"id": "typo", "title": "Customers: typo in the contract",
+   "about": "The contract says tpye instead of type. It fails before any data is read.",
+   "contract": "customers-typo.json", "csv": "customers.csv"},
+  {"id": "orders", "title": "Orders: pipes, comma decimals, banner rows",
+   "about": "Delimiter |, decimal comma, N/A as null, two banner rows to skip, dd.mm.yyyy dates.",
+   "contract": "orders.json", "csv": "orders.csv"}
+]

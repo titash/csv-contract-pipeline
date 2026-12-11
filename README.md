@@ -1,0 +1,146 @@
+# CSV contract pipeline
+
+An end-to-end, runnable version of the blog post
+[A JSON contract for validating CSV files](https://titash.github.io/blog/csv-json-contract/).
+
+Describe a CSV feed with a small JSON contract, then run each file
+through a pipeline that checks it stage by stage. Rows that pass go to
+a valid output. Rows that fail go to an error file in quarantine, with
+their line number and **every** reason they were rejected.
+
+![Pipeline GUI with the blog example](docs/gui-errors.png)
+
+No dependencies: Python 3.10+ standard library only, for the
+validator, the CLI and the web GUI.
+
+## Run the GUI
+
+```sh
+git clone https://github.com/titash/csv-contract-pipeline
+cd csv-contract-pipeline
+python app.py
+```
+
+Open <http://localhost:8000>. Then:
+
+1. Pick an example, or upload your own CSV.
+2. Edit the CSV in the grid (or as raw text) and the contract.
+3. Press **Run pipeline** (or Ctrl+Enter).
+4. Read the stages, the error records and the per-cell row trace.
+   Download `valid.csv` and `errors.csv`.
+
+Every run is also written to `out/` (see [Outputs](#outputs)).
+
+## The pipeline
+
+```
+contract -> decode -> parse -> header -> rows -> route
+```
+
+| Stage | What it checks | On failure |
+|---|---|---|
+| contract | Keys, types, regexes and rules in the contract itself | Run stops |
+| decode | Bytes decode with the contract's `encoding` | Run stops |
+| parse | Delimiter, qualifier, escape, `skip_rows` | — |
+| header | Header equals the contract's columns, in order | Run stops |
+| rows | Field count, then each column, then `unique` | Row quarantined |
+| route | Valid rows and error rows to their own files | — |
+
+A file-level failure (bad contract, wrong encoding, header drift)
+stops the run before anything is loaded. A row-level failure only
+quarantines that row, so a few bad rows don't block the good data.
+
+The **row trace** shows every check that ran on every cell, in order.
+The first failing check is the reason:
+
+![Row trace](docs/gui-trace.png)
+
+A typo in the contract fails before any data is read:
+
+![Contract typo](docs/gui-contract-typo.png)
+
+## Examples
+
+| Example | Shows |
+|---|---|
+| Customers: the blog example | The six problems from the post |
+| Customers: a clean file | Nulls, `NULL`, a quoted `;` |
+| Customers: header drift | `email` renamed to `e_mail` |
+| Customers: typo in the contract | `"tpye"` caught up front |
+| Orders: pipes, comma decimals, banner rows | `\|`, `,` decimals, `N/A`, `skip_rows: 2`, `dd.mm.yyyy` |
+
+![Orders example](docs/gui-orders.png)
+
+## Command line
+
+```sh
+python -m csv_contract contracts/customers.json \
+    samples/customers.csv --out out
+```
+
+Exit codes: `0` every row valid, `1` some rows quarantined, `2` the
+run failed (contract, encoding or header).
+
+## Outputs
+
+```
+out/
+  landing/<run_id>/customers.csv           the file as received
+  valid/<run_id>/customers.valid.csv       rows ready to load
+  quarantine/<run_id>/customers.errors.csv rejected rows + reasons
+  runs/<run_id>.json                       stages, counts, reasons
+```
+
+`errors.csv` keeps the file's dialect and adds `line_number` first and
+`errors` last:
+
+```
+line_number;customer_id;...;errors
+4;3;Chen;...;age: -4 is below the minimum 0
+```
+
+## The contract
+
+See the [blog post](https://titash.github.io/blog/csv-json-contract/)
+for the full reference, and [contracts/](contracts/) for examples.
+
+- **file**: `encoding`, `delimiter`, `text_qualifier`,
+  `escape_char`, `has_header`, `line_terminator`, `null_values`,
+  `decimal_separator`, `skip_rows`
+- **columns**: `name`, `type`, `nullable`, `unique`, `length`,
+  `precision`, `scale`, `format`, `pattern`, `min`, `max`
+- **types**: `bit`, `tinyint`, `smallint`, `int`, `bigint`,
+  `decimal`, `char`, `varchar`, `nchar`, `nvarchar`, `date`,
+  `datetime2`
+
+## Project layout
+
+```
+csv_contract/
+  validator.py   one value against one column, with a trace
+  contract.py    load and check the contract itself
+  pipeline.py    the stages, plus publish() to out/
+  __main__.py    CLI
+app.py           GUI server (http.server)
+web/             GUI (plain HTML, CSS, JS)
+contracts/       example contracts
+samples/         example CSV files
+tests/           python -m unittest
+```
+
+## Tests
+
+```sh
+python -m unittest -v
+```
+
+## Roadmap
+
+[ROADMAP.md](ROADMAP.md) covers the post's suggestions (JSON Schema
+for contracts, versioning, error-rate alerts, `datetime2` precision,
+streaming large files) and the path to a real ingestion service
+with object storage, a queue and a database.
+
+## License
+
+MIT
