@@ -18,7 +18,8 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from csv_contract import publish, run
+from csv_contract import publish
+from csv_contract.gui_engines import available, compare, run_engine
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -63,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/healthz":
             return self._send(200, '{"ok": true}')
+        if path == "/api/engines":
+            return self._send(200, json.dumps(available()))
         if path == "/api/samples":
             return self._send(200, json.dumps(load_samples()))
         if path == "/":
@@ -76,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, target.read_bytes(), ctype)
 
     def do_POST(self):
-        if self.path not in ("/api/run", "/api/run-stream"):
+        if self.path not in ("/api/run", "/api/run-stream", "/api/compare"):
             return self._send(404, '{"error": "not found"}')
         length = int(self.headers.get("Content-Length", 0))
         limit = PUBLIC_MAX_BODY if self.public else MAX_BODY
@@ -92,11 +95,17 @@ class Handler(BaseHTTPRequestHandler):
                 data = req["csv"]
             source = Path(req.get("source") or "input.csv").name
             contract = req["contract"]
+            engine = req.get("engine") or "python"
+            if engine not in {e["id"] for e in available() if e["available"]}:
+                raise ValueError(f"engine {engine!r} is not available here")
         except (ValueError, KeyError, TypeError) as exc:
             return self._send(400, json.dumps({"error": str(exc)}))
 
+        if self.path == "/api/compare":
+            return self._send(200, json.dumps(compare(contract, data, source)))
+
         if self.path == "/api/run":
-            result = run(contract, data, source=source)
+            result = run_engine(engine, contract, data, source=source)
             if not self.public:
                 result["outputs"] = publish(result, self.out_dir, data)
             return self._send(200, json.dumps(result))
@@ -112,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(event).encode("utf-8") + b"\n")
             self.wfile.flush()
 
-        result = run(contract, data, source=source, progress=emit)
+        result = run_engine(engine, contract, data, source=source,
+                            progress=emit)
         if not self.public:
             result["outputs"] = publish(result, self.out_dir, data)
         emit({"type": "result", "result": result})

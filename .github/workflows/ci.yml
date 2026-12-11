@@ -38,6 +38,23 @@ jobs:
             sleep 1
           done
           curl -fs localhost:8000/api/samples > /dev/null
+          # every engine is in the image and matches the reference
+          curl -fs localhost:8000/api/engines | python3 -c "
+          import json, sys
+          missing = [e['id'] for e in json.load(sys.stdin) if not e['available']]
+          sys.exit(f'missing engines: {missing}' if missing else 0)"
+          python3 - <<'PY'
+          import json, urllib.request
+          body = json.dumps({
+              "contract": open("contracts/customers.json").read(),
+              "csv": open("samples/customers.csv").read(),
+              "source": "customers.csv"}).encode()
+          req = urllib.request.Request("http://localhost:8000/api/compare", data=body)
+          rows = json.load(urllib.request.urlopen(req, timeout=120))
+          for r in rows:
+              print(r["id"], r["status"], r["valid"], r["errors"], r["matches_reference"])
+          assert all(r["matches_reference"] for r in rows), rows
+          PY
           docker logs app
   engines:
     runs-on: ubuntu-latest

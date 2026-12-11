@@ -59,7 +59,19 @@ async function readNdjson(res, onEvent) {
   return result;
 }
 
+const SHORT = { python: "Python", stream: "Stream", polars: "Polars", duckdb: "DuckDB", rust: "Rust", csharp: "C#" };
+
 const api = {
+  async engines() {
+    if (CONFIG.mode === "browser") return [{ id: "python", label: "Python, in memory", available: true }];
+    return (await fetch("api/engines")).json();
+  },
+  async compare(body) {
+    const res = await fetch("api/compare", { method: "POST", body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
   async samples() {
     const res = await fetch(CONFIG.mode === "browser" ? "samples.json" : "api/samples");
     return res.json();
@@ -291,15 +303,47 @@ function makePacer(token) {
   };
 }
 
+function requestBody() {
+  const body = { contract: $("contract-text").value, source: state.source, engine: $("engine").value || "python" };
+  if (state.upload) body.csv_b64 = state.upload.b64; else body.csv = state.text;
+  return body;
+}
+
+async function compareEngines() {
+  const btn = $("compare");
+  btn.disabled = true; btn.textContent = "Comparing…";
+  $("engines-tab").classList.remove("hidden");
+  $("engines-tab").click();
+  $("engines-table").innerHTML = "<p class='empty'>Running every engine…</p>";
+  try {
+    const rows = await api.compare(requestBody());
+    const ms = (sec) => sec == null ? "" : sec < 1 ? `${Math.round(sec * 1000)} ms` : `${sec.toFixed(2)} s`;
+    $("engines-table").innerHTML = table(["engine", "result", "rows", "valid", "rejected", "time", "peak memory", "matches"], rows.map((r) => {
+      if (!r.available) return `<tr class="muted"><td>${esc(r.label)}</td><td colspan="7">not available: ${esc(r.note)}</td></tr>`;
+      const match = r.matches_reference === true ? "<span class='pill ok'>yes</span>"
+        : r.matches_reference === false ? `<span class='pill bad' title="${esc(r.note)}">no</span>` : "–";
+      const status = { passed: "passed", passed_with_errors: "passed, errors split", failed: "failed" }[r.status] || r.status;
+      const note = r.status === "failed" && r.note ? `<div class="hint">${esc(r.note)}</div>` : "";
+      return `<tr><td>${esc(r.label)}</td><td>${esc(status)}${note}</td><td class="n">${fmt(r.rows)}</td><td class="n">${fmt(r.valid)}</td><td class="n">${fmt(r.errors)}</td>` +
+        `<td class="n">${ms(r.seconds)}</td><td class="n">${r.peak_mb == null ? "in server" : r.peak_mb + " MB"}</td><td>${match}</td></tr>`;
+    }));
+  } catch (err) {
+    $("engines-table").innerHTML = `<p class="banner failed">Compare failed: ${esc(err.message)}</p>`;
+  } finally {
+    btn.disabled = false; btn.textContent = "Compare engines";
+  }
+}
+
 async function runPipeline() {
   const btn = $("run");
   btn.disabled = true; btn.textContent = "Running…";
   const token = ++runToken;
   flow = newFlow();
+  const engine = $("engine").value || "python";
+  if (engine !== "python") flow.engine = SHORT[engine];
   drawFlow();
   const pacer = makePacer(token);
-  const body = { contract: $("contract-text").value, source: state.source };
-  if (state.upload) body.csv_b64 = state.upload.b64; else body.csv = state.text;
+  const body = requestBody();
   try {
     const data = await api.run(body, (e) => pacer.push(e));
     await pacer.drained();
@@ -349,6 +393,23 @@ function renderResult(r) {
   $("s-rate").textContent = (s.error_rate * 100).toFixed(1) + "%";
   $("n-errors").textContent = failed ? "" : s.errors;
   $("n-valid").textContent = failed ? "" : s.valid;
+
+  const eng = r.engine;
+  $("engine-line").classList.toggle("hidden", !eng);
+  if (eng) {
+    const t = eng.seconds == null ? "" : ` in ${eng.seconds < 1 ? Math.round(eng.seconds * 1000) + " ms" : eng.seconds.toFixed(2) + " s"}`;
+    const mem = eng.peak_mb ? `, peak memory ${eng.peak_mb} MB` : "";
+    const match = !eng.ran ? esc(eng.note || "")
+      : eng.error ? `<span class="pill bad">failed</span> ${esc(eng.error)}`
+      : eng.matches_reference ? "<span class='pill ok'>matches the Python reference</span>"
+      : `<span class='pill bad'>differs from the Python reference</span> ${esc(eng.comparison || "")}`;
+    $("engine-line").innerHTML = eng.ran
+      ? `Rows checked by <b>${esc(eng.label)}</b>${t + mem}. ${match}`
+      : `<b>${esc(eng.label)}</b> did not run: ${match}.`;
+  }
+  $("trace-hint").textContent = eng && eng.ran
+    ? `The trace comes from the Python reference, which runs alongside ${eng.label} to explain each decision. The engine itself returns only valid.csv and errors.csv.`
+    : "Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.";
 
   const reasons = Object.entries(s.reasons || {});
   const max = Math.max(1, ...reasons.map(([, n]) => n));
@@ -441,6 +502,8 @@ function loadSample(id) {
   dropUpload();
   setText(s.csv);
   $("about").textContent = s.about;
+  if ($("engines-tab").classList.contains("active")) document.querySelector('[data-tab="errors-pane"]').click();
+  $("engines-tab").classList.add("hidden");
   runPipeline();
 }
 
@@ -504,6 +567,11 @@ async function init() {
     e.target.value = "";
   };
   $("run").onclick = runPipeline;
+  $("compare").onclick = compareEngines;
+  const engines = await api.engines().catch(() => [{ id: "python", label: "Python, in memory", available: true }]);
+  $("engine").innerHTML = engines.map((e) => `<option value="${e.id}" ${e.available ? "" : "disabled"}>${esc(e.label)}${e.available ? "" : " (not installed)"}</option>`).join("");
+  document.querySelectorAll(".server-only").forEach((el) => el.classList.toggle("hidden", engines.length < 2));
+  $("engine").onchange = runPipeline;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runPipeline(); }
   });

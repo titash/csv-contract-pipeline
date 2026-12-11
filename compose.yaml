@@ -20,7 +20,7 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
+    mem_limit: 1g  # Polars and DuckDB need more than the Python engines
 
   # Databases for destination loads:
   #   docker compose --profile db up -d

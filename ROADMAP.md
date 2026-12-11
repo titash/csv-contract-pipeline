@@ -18,6 +18,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started
 - ✅ CLI with exit codes (0 clean, 1 rows quarantined, 2 run failed)
 - ✅ Six engines with identical output: Python (in memory and
   streaming), Polars, DuckDB, Rust and C#, plus a benchmark
+- ✅ Pick the engine in the GUI, and compare all six side by side
+  against the Python reference
 - ✅ Unit tests and CI
 
 ## 1. Suggestions from the blog post
