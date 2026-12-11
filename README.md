@@ -37,6 +37,24 @@ Open <http://localhost:8000>. Then:
 
 Every run is also written to `out/` (see [Outputs](#outputs)).
 
+### Pick an engine
+
+The **Engine** menu chooses what checks the rows: Python in memory
+(the default, with live progress and a per-cell trace), streaming
+Python, Polars, DuckDB, Rust or C#. The contract, decode, parse and
+header steps are shared, so they stop a bad file the same way for every
+engine. The chosen engine then runs as its own process on the file,
+and the GUI shows its time and peak memory. It also says whether its
+`valid.csv` and `errors.csv` match the Python reference: same rows,
+same line numbers, same reasons.
+
+**Compare engines** runs all of them on the current input and puts the
+results side by side in the **Engines** tab. Engines that are not
+installed are listed with what they need (`pip install polars`, a
+`cargo build`, and so on). The Docker image includes all six.
+
+![Every engine on the blog example](docs/gui-engines.png)
+
 ## Run with Docker
 
 ```sh
@@ -45,6 +63,15 @@ docker compose up -d --build
 
 The GUI is on port 8000. Runs are kept in the `runs` volume. The
 container runs as a non-root user with a read-only filesystem.
+
+The image includes all six engines: Polars and DuckDB from pip, and
+the Rust and C# engines built in their own stages. The C# binary is
+self-contained, so the image needs no .NET runtime. For a smaller
+image with only the Python engines:
+
+```sh
+docker build --build-arg ENGINES=python -t csv-contract-pipeline:slim .
+```
 
 For a URL that anyone can reach, turn on public mode, which writes
 nothing to disk and caps uploads at 1 MB:
@@ -233,6 +260,7 @@ csv_contract/engines/
 engines/rust/    Rust engine
 engines/csharp/  C# engine
 bench/           data generator and benchmark
+  gui_engines.py run the GUI's input on any engine, compare them
 app.py           GUI server (http.server)
 scripts/         build_site.py for the GitHub Pages build
 web/             GUI (plain HTML, CSS, JS)

@@ -3,5 +3,7 @@ out
 docs
 tests
 **/__pycache__
-engines
+engines/rust/target
+engines/csharp/bin
+engines/csharp/obj
 bench

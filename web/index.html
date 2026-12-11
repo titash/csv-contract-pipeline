@@ -17,8 +17,13 @@
         <span>Example</span>
         <select id="sample"></select>
       </label>
+      <label class="field server-only hidden" title="Which implementation checks the rows">
+        <span>Engine</span>
+        <select id="engine"></select>
+      </label>
       <label class="slowmo" title="Pace the diagram so each step is visible on small files"><input type="checkbox" id="slowmo" checked> Slow motion</label>
       <button id="run" class="primary" title="Ctrl+Enter">Run pipeline</button>
+      <button id="compare" class="ghost server-only hidden" title="Run every engine on this input and compare">Compare engines</button>
     </div>
   </header>
   <p id="about" class="about"></p>
@@ -67,6 +72,7 @@
         <div class="tile bad"><span id="s-errors">0</span><label>quarantined</label></div>
         <div class="tile"><span id="s-rate">0%</span><label>error rate</label></div>
       </div>
+      <p id="engine-line" class="engine-line hidden"></p>
       <div id="reasons" class="reasons hidden"></div>
 
       <nav class="tabs" role="tablist" id="out-tabs">
@@ -74,6 +80,7 @@
         <button class="tab" data-tab="valid-pane">Valid rows <b id="n-valid"></b></button>
         <button class="tab" data-tab="trace-pane">Row trace</button>
         <button class="tab hidden" data-tab="dest-pane" id="dest-tab">Destination</button>
+        <button class="tab hidden" data-tab="engines-pane" id="engines-tab">Engines</button>
       </nav>
       <div id="errors-pane" class="pane active">
         <div class="toolbar"><span class="spacer"></span><button id="dl-errors" class="ghost" disabled>Download errors.csv</button></div>
@@ -84,12 +91,16 @@
         <div id="valid-table"></div>
       </div>
       <div id="trace-pane" class="pane">
-        <p class="hint">Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.</p>
+        <p class="hint" id="trace-hint">Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.</p>
         <div id="trace"></div>
       </div>
       <div id="dest-pane" class="pane">
         <p class="hint" id="dest-about"></p>
         <ol id="dest-steps" class="sql-steps"></ol>
+      </div>
+      <div id="engines-pane" class="pane">
+        <p class="hint">Every engine on this server ran on the same input, each as its own process, exactly as in the benchmark. "Matches" compares its valid.csv and errors.csv with the Python reference: same rows, same line numbers, same reasons. Time includes process start-up. Peak memory is what Linux reports for the process, which keeps a floor of about 20 MB from starting it, so on small samples compare times. The benchmark in the README covers files up to 10 million rows.</p>
+        <div id="engines-table"></div>
       </div>
       <p id="outputs" class="hint"></p>
     </section>

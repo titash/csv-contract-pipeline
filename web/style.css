@@ -190,3 +190,12 @@ td.num, th.num { color: var(--muted); width: 1%; white-space: nowrap; }
   margin: 0; padding: 8px 10px; background: #f6f8fb; border: 1px solid var(--line); border-radius: 6px;
   font: 12px/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* Engine picker and comparison */
+.engine-line { margin: 0 0 10px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.engine-line b { color: inherit; font-weight: 650; }
+#engines-table td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#engines-table tr.muted td { color: var(--muted); }
+#engines-table .hint { margin: 2px 0 0; }
+#engines-table td, #engines-table th { overflow-wrap: normal; word-break: normal; }
+#engines-table td:first-child { white-space: nowrap; }

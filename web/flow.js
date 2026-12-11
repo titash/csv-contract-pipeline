@@ -64,7 +64,7 @@ function renderFlow(flow) {
         ${running ? '<animate attributeName="stroke-dashoffset" from="20" to="0" dur="0.6s" repeatCount="indefinite"/>' : ""}
       </rect>
       ${flowIcon(s, x + 16, y + 18)}
-      <text x="${x + 30}" y="${y + 22}" class="f-title">${esc(clip(title, 19))}</text>
+      <text x="${x + 30}" y="${y + 22}" class="f-title">${esc(clip(id === "rows" && flow.engine ? `Rows · ${flow.engine}` : title, 19))}</text>
       <text x="${x + 10}" y="${y + 41}" class="f-sub">${esc(clip(flow.sub[id] || OUTCOMES[s].label, 25))}</text>
       ${ms}
     </g>`;
@@ -121,6 +121,7 @@ function flowFromStages(flow, stage) {
     rows: () => `${fmt(flow.rows)} checked · ${fmt(flow.errors)} rejected`,
     route: () => "valid / errors split",
   }[id];
+  if (stage.status === "running" && id === "rows" && flow.engine) flow.sub.rows = `running ${flow.engine}…`;
   if (stage.status !== "running" && sub) flow.sub[id] = sub();
   if (stage.status === "failed") flow.sub[id] = flow.sub[id] || "failed";
   if (id === "route" && stage.status !== "running") {
@@ -132,5 +133,5 @@ function flowFromStages(flow, stage) {
 }
 
 function newFlow() {
-  return { status: {}, sub: {}, ms: {}, rows: null, valid: null, errors: null };
+  return { status: {}, sub: {}, ms: {}, rows: null, valid: null, errors: null, engine: null };
 }
