@@ -1,0 +1,27 @@
+{
+  "contract": "orders",
+  "version": "2.1.0",
+  "file": {
+    "encoding": "utf-8",
+    "delimiter": "|",
+    "text_qualifier": "\"",
+    "escape_char": null,
+    "has_header": true,
+    "line_terminator": "\n",
+    "null_values": ["", "N/A"],
+    "decimal_separator": ",",
+    "skip_rows": 2
+  },
+  "columns": [
+    {"name": "order_id", "type": "int", "nullable": false, "unique": true},
+    {"name": "customer_id", "type": "bigint", "nullable": false},
+    {"name": "order_date", "type": "date", "format": "%d.%m.%Y",
+     "nullable": false},
+    {"name": "amount", "type": "decimal", "precision": 10, "scale": 2,
+     "nullable": false, "min": 0},
+    {"name": "currency", "type": "char", "length": 3, "nullable": false,
+     "pattern": "^[A-Z]{3}$"},
+    {"name": "quantity", "type": "smallint", "nullable": false, "min": 1},
+    {"name": "note", "type": "nvarchar", "length": 40, "nullable": true}
+  ]
+}

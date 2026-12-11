@@ -1,0 +1,9 @@
+customer_id;first_name;email;age;balance;is_active;created_at
+1;Anna;anna@example.com;34;1200.50;1;2026-01-05 09:15:00.000000
+2;Björn;not-an-email;41;99.99;1;2026-01-06 10:00:00.000000
+3;Chen;chen@example.com;-4;10.00;0;2026-01-07 11:30:00.000000
+4;"Dana; Jr.";;;5.5;1;2026-01-08 12:00:00.000000
+5;Eli;eli@example.com;29;abc;1;2026-02-30 08:00:00.000000
+1;Fay;fay@example.com;22;3.00;1;2026-01-09 13:45:00.000000
+6;Gus;gus@example.com;50;7.00;yes;2026-01-10 14:00:00.000000
+7;Hal;hal@example.com;31;1.00;1

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CSV contract pipeline</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>CSV contract pipeline</h1>
+      <p>Edit a CSV and its JSON contract, run the pipeline, and see which rows pass and which are quarantined, and why.</p>
+    </div>
+    <div class="actions">
+      <label class="field">
+        <span>Example</span>
+        <select id="sample"></select>
+      </label>
+      <button id="run" class="primary" title="Ctrl+Enter">Run pipeline</button>
+    </div>
+  </header>
+  <p id="about" class="about"></p>
+
+  <main class="layout">
+    <section class="panel inputs">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="csv-pane">CSV file</button>
+        <button class="tab" data-tab="contract-pane">Contract</button>
+      </nav>
+
+      <div id="csv-pane" class="pane active">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Editor mode">
+            <button id="mode-grid" class="active">Grid</button>
+            <button id="mode-text">Raw text</button>
+          </div>
+          <span class="spacer"></span>
+          <button id="add-row" class="ghost">+ Row</button>
+          <label class="ghost file-btn">Upload CSV<input id="upload" type="file" accept=".csv,.txt,.tsv"></label>
+        </div>
+        <div id="grid-wrap" class="grid-wrap table-wrap"></div>
+        <textarea id="csv-text" class="code hidden" spellcheck="false"></textarea>
+        <p id="upload-note" class="hint hidden"></p>
+        <p class="hint">Grid edits keep the contract's delimiter and quoting. Use raw text to try broken quoting or missing fields.</p>
+      </div>
+
+      <div id="contract-pane" class="pane">
+        <textarea id="contract-text" class="code" spellcheck="false"></textarea>
+        <p class="hint">The contract is checked first. Try a typo like <code>"tpye"</code>, a bad regex, or a <code>min</code> on a text column.</p>
+      </div>
+    </section>
+
+    <section class="panel results">
+      <h2>Pipeline</h2>
+      <ol id="stages" class="stages"></ol>
+
+      <div id="summary" class="summary hidden">
+        <div class="tile"><span id="s-rows">0</span><label>rows</label></div>
+        <div class="tile ok"><span id="s-valid">0</span><label>valid</label></div>
+        <div class="tile bad"><span id="s-errors">0</span><label>quarantined</label></div>
+        <div class="tile"><span id="s-rate">0%</span><label>error rate</label></div>
+      </div>
+      <div id="reasons" class="reasons hidden"></div>
+
+      <nav class="tabs" role="tablist" id="out-tabs">
+        <button class="tab active" data-tab="errors-pane">Error records <b id="n-errors"></b></button>
+        <button class="tab" data-tab="valid-pane">Valid rows <b id="n-valid"></b></button>
+        <button class="tab" data-tab="trace-pane">Row trace</button>
+      </nav>
+      <div id="errors-pane" class="pane active">
+        <div class="toolbar"><span class="spacer"></span><button id="dl-errors" class="ghost" disabled>Download errors.csv</button></div>
+        <div id="errors-table"></div>
+      </div>
+      <div id="valid-pane" class="pane">
+        <div class="toolbar"><span class="spacer"></span><button id="dl-valid" class="ghost" disabled>Download valid.csv</button></div>
+        <div id="valid-table"></div>
+      </div>
+      <div id="trace-pane" class="pane">
+        <p class="hint">Every check that ran on every cell, in order. The first failing check is the reason a value was rejected.</p>
+        <div id="trace"></div>
+      </div>
+      <p id="outputs" class="hint"></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
