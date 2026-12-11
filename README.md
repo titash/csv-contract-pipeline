@@ -8,6 +8,10 @@ through a pipeline that checks it stage by stage. Rows that pass go to
 a valid output. Rows that fail go to an error file in quarantine, with
 their line number and **every** reason they were rejected.
 
+**Try it in your browser:**
+<https://titash.github.io/csv-contract-pipeline/>
+(runs fully client-side with Pyodide; nothing is uploaded)
+
 ![Pipeline GUI with the blog example](docs/gui-errors.png)
 
 No dependencies: Python 3.10+ standard library only, for the
@@ -30,6 +34,36 @@ Open <http://localhost:8000>. Then:
    Download `valid.csv` and `errors.csv`.
 
 Every run is also written to `out/` (see [Outputs](#outputs)).
+
+## Run with Docker
+
+```sh
+docker compose up -d --build
+```
+
+The GUI is on port 8000. Runs are kept in the `runs` volume. The
+container runs as a non-root user with a read-only filesystem.
+
+For a URL that anyone can reach, turn on public mode, which writes
+nothing to disk and caps uploads at 1 MB:
+
+```sh
+CSV_PUBLIC=1 docker compose up -d --build
+```
+
+There is no login, so put it behind a reverse proxy or tunnel with
+rate limiting before exposing it.
+
+## Browser-only build (GitHub Pages)
+
+```sh
+python scripts/build_site.py --out _site
+```
+
+This copies the GUI and the `csv_contract` package into `_site/`.
+The page loads [Pyodide](https://pyodide.org) from a CDN and runs the
+same Python code in the browser, so there is no server. The `Pages`
+workflow builds and publishes it on every push to `main`.
 
 ## The pipeline
 
@@ -122,6 +156,7 @@ csv_contract/
   pipeline.py    the stages, plus publish() to out/
   __main__.py    CLI
 app.py           GUI server (http.server)
+scripts/         build_site.py for the GitHub Pages build
 web/             GUI (plain HTML, CSS, JS)
 contracts/       example contracts
 samples/         example CSV files

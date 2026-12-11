@@ -129,7 +129,7 @@ td.num, th.num { color: var(--muted); width: 1%; white-space: nowrap; }
 .stage.skipped .dot { background: #9aa3b2; }
 .stage.pending { opacity: .55; }
 .stage .ms { margin-left: auto; font-size: 10.5px; font-weight: 400; color: var(--muted); }
-.banner { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; }
+.banner { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; background: #eef1f6; color: var(--muted); }
 .banner.failed { background: var(--bad-bg); color: var(--bad); }
 
 .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }

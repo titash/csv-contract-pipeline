@@ -1,0 +1,24 @@
+# docker compose up -d --build   then open http://<host>:8000
+services:
+  csv-pipeline:
+    build: .
+    image: csv-contract-pipeline:latest
+    container_name: csv-contract-pipeline
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # 1 = nothing written to disk, uploads capped at 1 MB.
+      # Keep it on whenever the app is reachable from the internet.
+      CSV_PUBLIC: "${CSV_PUBLIC:-0}"
+    volumes:
+      - runs:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+volumes:
+  runs:
