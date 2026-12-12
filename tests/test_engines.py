@@ -22,6 +22,8 @@ CASES = [
     ("contracts/orders.json", "samples/orders.csv"),
     ("tests/data/edge.json", "tests/data/edge.csv"),
     ("tests/data/edge.json", "tests/data/edge-multiline.csv"),
+    ("contracts/products.json", "samples/products.csv"),
+    ("tests/data/arrays.json", "tests/data/arrays.csv"),
 ]
 
 

@@ -42,6 +42,20 @@
     "csv": "customers.csv"
   },
   {
+    "id": "products",
+    "title": "Products: repeated values in one cell",
+    "about": "tags, dimensions and restock dates hold several values each, split on | or ;. Every item is checked, plus item counts and repeats.",
+    "contract": "products.json",
+    "csv": "products.csv"
+  },
+  {
+    "id": "products-pg",
+    "title": "Products: arrays into Postgres child tables",
+    "about": "Each array column loads into its own child table, one row per item, keyed by product_id. See the Destination tab.",
+    "contract": "products-postgres.json",
+    "csv": "products.csv"
+  },
+  {
     "id": "orders",
     "title": "Orders: pipes, comma decimals, banner rows",
     "about": "Delimiter |, decimal comma, N/A as null, two banner rows to skip, dd.mm.yyyy dates.",

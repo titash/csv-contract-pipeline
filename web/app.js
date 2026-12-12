@@ -461,6 +461,9 @@ function renderDestination(r) {
   $("dest-about").innerHTML =
     `<b>${esc(d.dialect)}</b> · table <code>${esc(d.table)}</code> · mode <b>${esc(d.mode)}</b>. ` +
     `A load would write ${fmt(valid)} valid rows${errs ? ` and ${fmt(errs)} rejected rows to the errors table` : ""}, in one transaction. ` +
+    (d.child_tables && d.child_tables.length
+      ? `Array columns go to child tables, one row per item: ${d.child_tables.map((t) => `<code>${esc(t)}</code>`).join(", ")}. `
+      : "") +
     `This page only shows the SQL. Run the load with <code>python -m csv_contract CONTRACT CSV --load</code> or Docker (see the README).`;
   $("dest-steps").innerHTML = d.steps.map((s) => `<li><pre>${esc(s)}</pre></li>`).join("");
 }

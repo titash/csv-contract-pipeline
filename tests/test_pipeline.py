@@ -144,6 +144,58 @@ class ContractCheck(unittest.TestCase):
             self.assertIn(needle, problems)
 
 
+class Arrays(unittest.TestCase):
+    """type "array": one cell holds several values."""
+
+    CFG = {"null_values": ["", "NULL"]}
+    COL = {"name": "tags", "type": "array", "item_separator": "|",
+           "items": {"type": "varchar", "length": 5}, "max_items": 3,
+           "unique_items": True}
+
+    def check(self, raw, **extra):
+        return check_value(raw, {**self.COL, **extra}, self.CFG)[0]
+
+    def test_items(self):
+        self.assertIsNone(self.check("a|b|c"))
+        self.assertIsNone(self.check(""))  # null cell, nullable by default
+        self.assertEqual(self.check("a||b"), "tags[2]: required")
+        self.assertEqual(self.check("a|toolong"), "tags[2]: longer than 5 characters")
+        self.assertEqual(self.check("a|b|c|d"), "tags: has 4 items, at most 3 allowed")
+        self.assertEqual(self.check("a|b|a"), "tags: duplicate item 'a'")
+        self.assertEqual(self.check("a", min_items=2), "tags: has 1 items, at least 2 required")
+
+    def test_nullable_items(self):
+        col = {**self.COL, "items": {"type": "int", "nullable": True}}
+        self.assertIsNone(check_value("1|NULL|", col, self.CFG)[0])
+
+    def test_products_sample(self):
+        r = run((ROOT / "contracts" / "products.json").read_text("utf-8"),
+                sample("products.csv"), "products.csv")
+        self.assertEqual((r["summary"]["valid"], r["summary"]["errors"]), (3, 7))
+        self.assertIn("dimensions_cm[1]: -1 is below the minimum 0",
+                      [e for x in r["error_rows"] for e in x["errors"]])
+
+    def test_contract_mistakes(self):
+        def problems(**col):
+            c = json.loads(CUSTOMERS)
+            c["columns"].append({"name": "tags", "type": "array", **col})
+            return " ; ".join(check_contract(c))
+        self.assertIn("needs a non-empty 'item_separator'", problems(items={"type": "int"}))
+        self.assertIn("needs an 'items' object", problems(item_separator="|"))
+        self.assertIn("must differ from the delimiter",
+                      problems(item_separator=";", items={"type": "int"}))
+        self.assertIn("items: type must be one of",
+                      problems(item_separator="|", items={"type": "array"}))
+        self.assertIn("put 'length' in 'items'",
+                      problems(item_separator="|", length=3, items={"type": "int"}))
+        self.assertIn("max_items is less than min_items",
+                      problems(item_separator="|", min_items=3, max_items=1,
+                               items={"type": "int"}))
+        self.assertIn("item_separator only applies to type array",
+                      " ; ".join(check_contract({**json.loads(CUSTOMERS), "columns": [
+                          {"name": "x", "type": "int", "item_separator": "|"}]})))
+
+
 class Publish(unittest.TestCase):
     def test_folder_layout(self):
         raw = sample("customers.csv")

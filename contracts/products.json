@@ -1,0 +1,44 @@
+{
+  "contract": "products",
+  "version": "1.0.0",
+  "file": {
+    "encoding": "utf-8",
+    "delimiter": ",",
+    "text_qualifier": "\"",
+    "escape_char": null,
+    "has_header": true,
+    "line_terminator": "\n",
+    "null_values": ["", "NULL"],
+    "decimal_separator": ".",
+    "skip_rows": 0
+  },
+  "columns": [
+    {"name": "product_id", "type": "bigint", "nullable": false, "unique": true},
+    {"name": "name", "type": "nvarchar", "length": 60, "nullable": false},
+    {
+      "name": "tags",
+      "type": "array",
+      "item_separator": "|",
+      "items": {"type": "varchar", "length": 20, "pattern": "[a-z][a-z0-9-]*"},
+      "max_items": 5,
+      "unique_items": true,
+      "nullable": true
+    },
+    {
+      "name": "dimensions_cm",
+      "type": "array",
+      "item_separator": "|",
+      "items": {"type": "decimal", "precision": 6, "scale": 1, "min": 0},
+      "min_items": 3,
+      "max_items": 3,
+      "nullable": false
+    },
+    {
+      "name": "restock_dates",
+      "type": "array",
+      "item_separator": ";",
+      "items": {"type": "date"},
+      "nullable": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+product_id,name,tags,dimensions_cm,restock_dates
+1,Desk lamp,lighting|desk,20.5|30|45,2026-01-10;2026-03-01
+2,Chair,,45|45|90,
+3,Kettle,kitchen|Hot Water,18|18|25,
+4,Mug,kitchen|mug|kitchen,9|9|11,2026-02-01
+5,Poster,wall,50|70,
+6,Rug,floor|textile,-1|200|1,
+7,Shelf,wall||storage,80|25|180,2026-04-15
+8,Clock,wall|time,30|30|5,2026-02-30
+9,Vase,a|b|c|d|e|f,12|12|30,
+10,"Lamp, floor",lighting|floor,40|40|160,2026-01-20;2026-02-20;2026-03-20

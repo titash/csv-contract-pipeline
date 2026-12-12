@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, BufWriter};
 use std::process::exit;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind { Int(i128, i128), Decimal, Bit, Date, Text { ascii: bool } }
+enum Kind { Int(i128, i128), Decimal, Bit, Date, Text { ascii: bool }, Array }
 
 struct Column {
     name: String,
@@ -31,6 +31,12 @@ struct Column {
     max: Option<f64>,
     min_txt: String,
     max_txt: String,
+    // type "array": one cell holds several values
+    item: Option<Box<Column>>,
+    item_sep: String,
+    min_items: Option<usize>,
+    max_items: Option<usize>,
+    unique_items: bool,
 }
 
 fn num_txt(v: &Value) -> String {
@@ -89,13 +95,36 @@ fn is_int(raw: &str) -> bool {
     !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit())
 }
 
-fn check(raw: &str, c: &Column, nulls: &[String], dsep: &str) -> Option<String> {
-    let n = &c.name;
+fn check(raw: &str, c: &Column, n: &str, nulls: &[String], dsep: &str) -> Option<String> {
     if nulls.iter().any(|v| v == raw) {
         return if c.nullable { None } else { Some(format!("{n}: required")) };
     }
     let mut value: Option<f64> = None;
     match c.kind {
+        Kind::Array => {
+            // count, then the first failing item, then repeated items
+            let items: Vec<&str> = raw.split(c.item_sep.as_str()).collect();
+            let k = items.len();
+            if let Some(m) = c.min_items {
+                if k < m { return Some(format!("{n}: has {k} items, at least {m} required")); }
+            }
+            if let Some(m) = c.max_items {
+                if k > m { return Some(format!("{n}: has {k} items, at most {m} allowed")); }
+            }
+            let item = c.item.as_ref().unwrap();
+            for (i, v) in items.iter().enumerate() {
+                if let Some(e) = check(v, item, &format!("{n}[{}]", i + 1), nulls, dsep) {
+                    return Some(e);
+                }
+            }
+            if c.unique_items {
+                let mut seen = std::collections::HashSet::new();
+                for v in &items {
+                    if !seen.insert(*v) { return Some(format!("{n}: duplicate item '{v}'")); }
+                }
+            }
+            return None;
+        }
         Kind::Int(lo, hi) => {
             if !is_int(raw) { return Some(format!("{n}: '{raw}' is not an {}", c.kind_name)); }
             let digits = raw.trim_start_matches(['+', '-']).trim_start_matches('0');
@@ -154,6 +183,43 @@ fn check(raw: &str, c: &Column, nulls: &[String], dsep: &str) -> Option<String> 
     None
 }
 
+fn parse_column(c: &Value, nullable_default: bool) -> Column {
+    let kind_name = c["type"].as_str().unwrap().to_string();
+    let kind = match kind_name.as_str() {
+        "tinyint" => Kind::Int(0, 255),
+        "smallint" => Kind::Int(-32768, 32767),
+        "int" => Kind::Int(-2147483648, 2147483647),
+        "bigint" => Kind::Int(i64::MIN as i128, i64::MAX as i128),
+        "decimal" => Kind::Decimal, "bit" => Kind::Bit,
+        "date" | "datetime2" => Kind::Date,
+        "varchar" | "char" => Kind::Text { ascii: true },
+        "nvarchar" | "nchar" => Kind::Text { ascii: false },
+        "array" => Kind::Array,
+        t => { eprintln!("unknown type {t}"); exit(2) }
+    };
+    let default_fmt = if kind_name == "date" { "%Y-%m-%d" } else { "%Y-%m-%d %H:%M:%S" };
+    let format = c["format"].as_str().unwrap_or(default_fmt).to_string();
+    Column {
+        name: c["name"].as_str().unwrap_or("").to_string(),
+        kind, nullable: c["nullable"].as_bool().unwrap_or(nullable_default),
+        unique: c["unique"].as_bool().unwrap_or(false),
+        length: c["length"].as_u64().map(|v| v as usize),
+        precision: c["precision"].as_u64().unwrap_or(18) as u32,
+        scale: c["scale"].as_u64().unwrap_or(0) as u32,
+        pattern: c["pattern"].as_str().map(|p| Regex::new(&format!("^(?:{p})$")).expect("pattern")),
+        shape: if kind == Kind::Date { Some(date_shape(&format)) } else { None },
+        format, kind_name,
+        min: c["min"].as_f64(), max: c["max"].as_f64(),
+        min_txt: num_txt(&c["min"]), max_txt: num_txt(&c["max"]),
+        // items are required unless items.nullable says otherwise
+        item: if kind == Kind::Array { Some(Box::new(parse_column(&c["items"], false))) } else { None },
+        item_sep: c["item_separator"].as_str().unwrap_or("|").to_string(),
+        min_items: c["min_items"].as_u64().map(|v| v as usize),
+        max_items: c["max_items"].as_u64().map(|v| v as usize),
+        unique_items: c["unique_items"].as_bool().unwrap_or(false),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 4 { eprintln!("usage: csv-contract CONTRACT INPUT OUT_DIR"); exit(2); }
@@ -175,36 +241,8 @@ fn main() {
         None => vec![String::new()],
     };
 
-    let mut cols = Vec::new();
-    for c in contract["columns"].as_array().expect("columns") {
-        let kind_name = c["type"].as_str().unwrap().to_string();
-        let kind = match kind_name.as_str() {
-            "tinyint" => Kind::Int(0, 255),
-            "smallint" => Kind::Int(-32768, 32767),
-            "int" => Kind::Int(-2147483648, 2147483647),
-            "bigint" => Kind::Int(i64::MIN as i128, i64::MAX as i128),
-            "decimal" => Kind::Decimal, "bit" => Kind::Bit,
-            "date" | "datetime2" => Kind::Date,
-            "varchar" | "char" => Kind::Text { ascii: true },
-            "nvarchar" | "nchar" => Kind::Text { ascii: false },
-            t => { eprintln!("unknown type {t}"); exit(2) }
-        };
-        let default_fmt = if kind_name == "date" { "%Y-%m-%d" } else { "%Y-%m-%d %H:%M:%S" };
-        let format = c["format"].as_str().unwrap_or(default_fmt).to_string();
-        cols.push(Column {
-            name: c["name"].as_str().unwrap().to_string(),
-            kind, nullable: c["nullable"].as_bool().unwrap_or(true),
-            unique: c["unique"].as_bool().unwrap_or(false),
-            length: c["length"].as_u64().map(|v| v as usize),
-            precision: c["precision"].as_u64().unwrap_or(18) as u32,
-            scale: c["scale"].as_u64().unwrap_or(0) as u32,
-            pattern: c["pattern"].as_str().map(|p| Regex::new(&format!("^(?:{p})$")).expect("pattern")),
-            shape: if kind == Kind::Date { Some(date_shape(&format)) } else { None },
-            format, kind_name,
-            min: c["min"].as_f64(), max: c["max"].as_f64(),
-            min_txt: num_txt(&c["min"]), max_txt: num_txt(&c["max"]),
-        });
-    }
+    let cols: Vec<Column> = contract["columns"].as_array().expect("columns")
+        .iter().map(|c| parse_column(c, true)).collect();
     let names: Vec<String> = cols.iter().map(|c| c.name.clone()).collect();
     let n = cols.len();
     let join = if delim == b'|' { " ; " } else { " | " };
@@ -252,7 +290,7 @@ fn main() {
             errors.push(format!("expected {n} fields, got {}", rec.len()));
         } else {
             for (raw, c) in rec.iter().zip(cols.iter()) {
-                if let Some(e) = check(raw, c, &nulls, &dsep) { errors.push(e); }
+                if let Some(e) = check(raw, c, &c.name, &nulls, &dsep) { errors.push(e); }
             }
             if errors.is_empty() {
                 for (i, c) in cols.iter().enumerate() {

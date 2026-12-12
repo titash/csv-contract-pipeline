@@ -12,6 +12,11 @@
       "batch_size": 5000
     }
 
+Array columns ("type": "array") do not go in the main table. Each one
+gets a child table, <table>_<column> unless the column sets
+"child_table", with one row per item: the parent's key, the item's
+position (1-based) and its value, typed by the item rules.
+
 plan() builds the SQL without touching a database (the GUI shows it).
 load() runs it in one transaction: either every valid row is loaded,
 or none is.
@@ -49,6 +54,39 @@ def check_destination(dest):
     if dest.get("mode", "append") not in MODES:
         problems.append(f"destination: mode must be one of {', '.join(MODES)}")
     return problems
+
+
+def check_arrays(contract):
+    """Problems linking array columns to child tables (empty if fine)."""
+    arrays = array_columns(contract)
+    if not arrays or not isinstance(contract.get("destination"), dict):
+        return []
+    problems = []
+    key = key_columns(contract)
+    names = {c["name"] for c in contract["columns"] if isinstance(c, dict)}
+    if not key:
+        problems.append("destination: array columns need a key (destination.key "
+                        "or a unique column) to link their child rows")
+    for k in key:
+        if k not in names:
+            problems.append(f"destination: key column '{k}' is not in the contract")
+        elif k in {c["name"] for c in arrays}:
+            problems.append(f"destination: key column '{k}' cannot be an array")
+    return problems
+
+
+def array_columns(contract):
+    return [c for c in contract.get("columns", [])
+            if isinstance(c, dict) and c.get("type") == "array"]
+
+
+def scalar_columns(contract):
+    return [c for c in contract["columns"] if c.get("type") != "array"]
+
+
+def child_table(contract, col):
+    dest = contract["destination"]
+    return col.get("child_table") or f"{dest['table']}_{col['name']}"
 
 
 # ---------- SQL generation ----------
@@ -90,7 +128,8 @@ def key_columns(contract):
     dest = contract["destination"]
     if dest.get("key"):
         return dest["key"]
-    return [c["name"] for c in contract["columns"] if c.get("unique")]
+    return [c["name"] for c in contract["columns"]
+            if isinstance(c, dict) and c.get("unique") and c.get("type") != "array"]
 
 
 def create_table_sql(contract):
@@ -98,17 +137,56 @@ def create_table_sql(contract):
     d = dest["type"]
     key = key_columns(contract)
     lines = []
-    for c in contract["columns"]:
+    for c in scalar_columns(contract):
         null = "" if c.get("nullable", True) else " NOT NULL"
         lines.append(f"  {q(d, c['name'])} {sql_type(c, d)}{null}")
     if key:
         lines.append(f"  PRIMARY KEY ({', '.join(q(d, k) for k in key)})")
-    for c in contract["columns"]:
+    for c in scalar_columns(contract):
         if c.get("unique") and [c["name"]] != key:
             lines.append(f"  UNIQUE ({q(d, c['name'])})")
     tail = " DEFAULT CHARSET=utf8mb4" if d == "mysql" else ""
     return (f"CREATE TABLE IF NOT EXISTS {table_name(dest)} (\n"
             + ",\n".join(lines) + f"\n){tail}")
+
+
+def child_table_sql(contract, col):
+    """One row per item: parent key, position, value."""
+    dest = contract["destination"]
+    d = dest["type"]
+    by_name = {c["name"]: c for c in contract["columns"]}
+    key = key_columns(contract)
+    lines = [f"  {q(d, k)} {sql_type(by_name[k], d)} NOT NULL" for k in key]
+    lines.append(f"  {q(d, 'position')} INTEGER NOT NULL")
+    item = col["items"]
+    null = " NOT NULL" if not item.get("nullable", False) else ""
+    lines.append(f"  {q(d, 'value')} {sql_type(item, d)}{null}")
+    lines.append(f"  PRIMARY KEY ({', '.join(q(d, k) for k in [*key, 'position'])})")
+    tail = " DEFAULT CHARSET=utf8mb4" if d == "mysql" else ""
+    return (f"CREATE TABLE IF NOT EXISTS {table_name(dest, child_table(contract, col))} (\n"
+            + ",\n".join(lines) + f"\n){tail}")
+
+
+def child_insert_sql(contract, col):
+    dest = contract["destination"]
+    d = dest["type"]
+    cols = [*key_columns(contract), "position", "value"]
+    return (f"INSERT INTO {table_name(dest, child_table(contract, col))} "
+            f"({', '.join(q(d, c) for c in cols)}) "
+            f"VALUES ({', '.join(['%s'] * len(cols))})")
+
+
+def child_delete_sql(contract, col):
+    """Upsert: drop a parent's old items before inserting the new ones."""
+    dest = contract["destination"]
+    d = dest["type"]
+    ct = table_name(dest, child_table(contract, col))
+    key = key_columns(contract)
+    if d == "postgres":
+        cond = " AND ".join(f"c.{q(d, k)} = s.{q(d, k)}" for k in key)
+        return f"DELETE FROM {ct} c USING csv_stage s WHERE {cond}"
+    cond = " AND ".join(f"{q(d, k)} = %s" for k in key)
+    return f"DELETE FROM {ct} WHERE {cond}"
 
 
 def errors_table_sql(contract):
@@ -135,7 +213,7 @@ def insert_sql(contract, target=None):
     """Parameterised INSERT for one row (with the upsert clause)."""
     dest = contract["destination"]
     d = dest["type"]
-    names = [c["name"] for c in contract["columns"]]
+    names = [c["name"] for c in scalar_columns(contract)]
     cols = ", ".join(q(d, n) for n in names)
     ph = ", ".join(["%s"] * len(names))
     sql = f"INSERT INTO {target or table_name(dest)} ({cols}) VALUES ({ph})"
@@ -157,18 +235,24 @@ def plan(contract):
     dest = contract["destination"]
     d, mode = dest["type"], dest.get("mode", "append")
     t = table_name(dest)
-    names = [c["name"] for c in contract["columns"]]
+    names = [c["name"] for c in scalar_columns(contract)]
     cols = ", ".join(q(d, n) for n in names)
+    arrays = array_columns(contract)
+    children = [table_name(dest, child_table(contract, c)) for c in arrays]
     steps = []
     if mode == "replace":
+        steps.extend(f"DROP TABLE IF EXISTS {ct}" for ct in children)
         steps.append(f"DROP TABLE IF EXISTS {t}")
     if dest.get("create_table", True) or mode == "replace":
         steps.append(create_table_sql(contract))
+        steps.extend(child_table_sql(contract, c) for c in arrays)
     if dest.get("errors_table"):
         steps.append(errors_table_sql(contract))
     if mode == "truncate":
         # TRUNCATE commits implicitly in MySQL; DELETE keeps it atomic
-        steps.append(f"TRUNCATE {t}" if d == "postgres" else f"DELETE FROM {t}")
+        for target in (*children, t):
+            steps.append(f"TRUNCATE {target}" if d == "postgres"
+                         else f"DELETE FROM {target}")
     if d == "postgres" and mode in ("append", "truncate", "replace"):
         steps.append(f"COPY {t} ({cols}) FROM STDIN")
     elif d == "postgres":
@@ -182,12 +266,21 @@ def plan(contract):
                      + (f"DO UPDATE SET {sets}" if rest else "DO NOTHING"))
     else:
         steps.append(insert_sql(contract) + "   -- executemany, in batches")
+    for c in arrays:
+        if mode == "upsert":
+            steps.append(child_delete_sql(contract, c)
+                         + ("" if d == "postgres" else "   -- one per loaded row"))
+        ct = table_name(dest, child_table(contract, c))
+        kc = ", ".join(q(d, k) for k in [*key_columns(contract), "position", "value"])
+        steps.append(f"COPY {ct} ({kc}) FROM STDIN   -- one row per item" if d == "postgres"
+                     else child_insert_sql(contract, c) + "   -- one per item")
     if dest.get("errors_table"):
         et = table_name(dest, dest["errors_table"])
         steps.append(f"INSERT INTO {et} (run_id, line_number, record, errors) "
                      "VALUES (%s, %s, %s, %s)   -- one per rejected row")
     steps.append("COMMIT")
-    return {"dialect": d, "table": t, "mode": mode, "steps": steps}
+    return {"dialect": d, "table": t, "mode": mode, "steps": steps,
+            "child_tables": children}
 
 
 # ---------- Values ----------
@@ -254,28 +347,57 @@ def _batches(rows, size):
 def load(contract, valid_rows, error_rows=(), run_id="", url=None):
     """Load in one transaction. valid_rows: iterable of raw field lists.
     error_rows: iterable of (line, fields, [errors]). Returns counts."""
+    from .validator import split_items
     dest = contract["destination"]
     d, mode = dest["type"], dest.get("mode", "append")
     cfg, columns = contract["file"], contract["columns"]
-    convs = [converter(c, cfg, d) for c in columns]
     size = dest.get("batch_size", 5000)
     t = table_name(dest)
-    names = [c["name"] for c in columns]
+    scalar_idx = [i for i, c in enumerate(columns) if c.get("type") != "array"]
+    convs = [converter(columns[i], cfg, d) for i in scalar_idx]
+    names = [columns[i]["name"] for i in scalar_idx]
     cols = ", ".join(q(d, n) for n in names)
-    typed = ([conv(v) for conv, v in zip(convs, row)] for row in valid_rows)
+    key = key_columns(contract)
+    key_pos = [names.index(k) for k in key] if key else []
+
+    # Array columns: (column, its index, item converter, collected rows)
+    nulls = set(cfg.get("null_values", [""]))
+    arrays = [(c, i, converter(c["items"], cfg, d), [])
+              for i, c in enumerate(columns) if c.get("type") == "array"]
+    keys_loaded = []
+
+    def typed():
+        for row in valid_rows:
+            out = [conv(row[i]) for conv, i in zip(convs, scalar_idx)]
+            if arrays:
+                k = [out[p] for p in key_pos]
+                keys_loaded.append(k)
+                for col, i, conv, rows in arrays:
+                    if row[i] in nulls:
+                        continue
+                    for pos, item in enumerate(split_items(row[i], col), 1):
+                        rows.append([*k, pos, conv(item)])
+            yield out
 
     conn = connect(d, resolve_url(dest, url))
-    loaded = rejected = 0
+    loaded = rejected = items = 0
+    children = [table_name(dest, child_table(contract, c)) for c, *_ in arrays]
     try:
         with conn.cursor() as cur:
             if mode == "replace":
+                for ct in children:
+                    cur.execute(f"DROP TABLE IF EXISTS {ct}")
                 cur.execute(f"DROP TABLE IF EXISTS {t}")
             if dest.get("create_table", True) or mode == "replace":
                 cur.execute(create_table_sql(contract))
+                for c, *_ in arrays:
+                    cur.execute(child_table_sql(contract, c))
             if dest.get("errors_table"):
                 cur.execute(errors_table_sql(contract))
             if mode == "truncate":
-                cur.execute(f"TRUNCATE {t}" if d == "postgres" else f"DELETE FROM {t}")
+                for target in (*children, t):
+                    cur.execute(f"TRUNCATE {target}" if d == "postgres"
+                                else f"DELETE FROM {target}")
 
             if d == "postgres":
                 target = t
@@ -284,22 +406,36 @@ def load(contract, valid_rows, error_rows=(), run_id="", url=None):
                                 "ON COMMIT DROP")
                     target = "csv_stage"
                 with cur.copy(f"COPY {target} ({cols}) FROM STDIN") as cp:
-                    for row in typed:
+                    for row in typed():
                         cp.write_row(row)
                         loaded += 1
                 if mode == "upsert":
-                    key = key_columns(contract)
                     rest = [n for n in names if n not in key]
                     sets = ", ".join(f"{q(d, n)} = EXCLUDED.{q(d, n)}" for n in rest)
                     cur.execute(
                         f"INSERT INTO {t} ({cols}) SELECT {cols} FROM csv_stage "
                         f"ON CONFLICT ({', '.join(q(d, k) for k in key)}) "
                         + (f"DO UPDATE SET {sets}" if rest else "DO NOTHING"))
+                    for c, *_ in arrays:
+                        cur.execute(child_delete_sql(contract, c))
+                kc = ", ".join(q(d, k) for k in [*key, "position", "value"])
+                for (c, _, _, rows), ct in zip(arrays, children):
+                    with cur.copy(f"COPY {ct} ({kc}) FROM STDIN") as cp:
+                        for r in rows:
+                            cp.write_row(r)
+                    items += len(rows)
             else:
                 sql = insert_sql(contract)
-                for batch in _batches(typed, size):
+                for batch in _batches(typed(), size):
                     cur.executemany(sql, batch)
                     loaded += len(batch)
+                for c, _, _, rows in arrays:
+                    if mode == "upsert":
+                        for batch in _batches(keys_loaded, size):
+                            cur.executemany(child_delete_sql(contract, c), batch)
+                    for batch in _batches(rows, size):
+                        cur.executemany(child_insert_sql(contract, c), batch)
+                    items += len(rows)
 
             if dest.get("errors_table"):
                 et = table_name(dest, dest["errors_table"])
@@ -317,8 +453,12 @@ def load(contract, valid_rows, error_rows=(), run_id="", url=None):
         raise
     finally:
         conn.close()
-    return {"dialect": d, "table": t, "mode": mode,
-            "loaded": loaded, "errors_loaded": rejected}
+    out = {"dialect": d, "table": t, "mode": mode,
+           "loaded": loaded, "errors_loaded": rejected}
+    if arrays:
+        out["child_tables"] = children
+        out["items_loaded"] = items
+    return out
 
 
 def read_valid(path, cfg):

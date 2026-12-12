@@ -52,6 +52,9 @@ def main(argv=None):
               f"({done['dialect']}, {done['mode']})"
               + (f", {done['errors_loaded']} rejected rows into the errors table"
                  if done["errors_loaded"] else ""))
+        if done.get("child_tables"):
+            print(f"loaded {done['items_loaded']} array items into "
+                  + ", ".join(done["child_tables"]))
     return 0 if not s["errors"] else 1
 
 

@@ -30,10 +30,48 @@ def _lit(s):
     return pl.lit(s, dtype=pl.String)
 
 
-def column_error(col, cfg):
+ITEM = "\x00item\x00"  # stands for "name[i]" inside an array's item rules
+
+
+def array_error(col, cfg):
+    """Array cell: count, then the first failing item, then repeats."""
+    name = col["name"]
+    raw = pl.col(name)
+    nulls = cfg.get("null_values", [""])
+    items = raw.str.split(col["item_separator"], literal=True)
+    n = items.list.len()
+    chain = pl.when(raw.is_in(nulls)).then(
+        pl.lit(None, pl.String) if col.get("nullable", True)
+        else _lit(f"{name}: required"))
+    if "min_items" in col:
+        chain = chain.when(n < col["min_items"]).then(pl.format(
+            f"{name}: has {{}} items, at least {col['min_items']} required", n))
+    if "max_items" in col:
+        chain = chain.when(n > col["max_items"]).then(pl.format(
+            f"{name}: has {{}} items, at most {col['max_items']} allowed", n))
+    # Item rules with a placeholder name, then "name[i]" filled in
+    rule = column_error({"nullable": False, **col["items"], "name": ITEM}, cfg,
+                        raw=pl.element(), alias=False)
+    label = pl.format(f"{name}[{{}}]", pl.int_range(1, pl.len() + 1))
+    first_bad = items.list.eval(
+        rule.str.replace(ITEM, label, literal=True).drop_nulls().first()
+    ).list.first()
+    chain = chain.when(first_bad.is_not_null()).then(first_bad)
+    if col.get("unique_items"):
+        dup = items.list.eval(
+            pl.element().filter(~pl.element().is_first_distinct()).first()
+        ).list.first()
+        chain = chain.when(dup.is_not_null()).then(
+            pl.format(f"{name}: duplicate item '{{}}'", dup))
+    return chain.otherwise(pl.lit(None, pl.String)).alias(f"__e_{name}")
+
+
+def column_error(col, cfg, raw=None, alias=True):
     """One expression: the first failing rule's message, or null."""
     name, kind = col["name"], col["type"]
-    raw = pl.col(name)
+    if kind == "array":
+        return array_error(col, cfg)
+    raw = pl.col(name) if raw is None else raw
     nulls = cfg.get("null_values", [""])
     q = lambda tmpl: pl.format(tmpl, raw)  # noqa: E731  'raw' in a message
 
@@ -100,7 +138,8 @@ def column_error(col, cfg):
     if value is not None and "max" in col:
         chain = chain.when(value > col["max"]).then(
             q(f"{name}: {{}} is above the maximum {fmt_num(col['max'])}"))
-    return chain.otherwise(pl.lit(None, pl.String)).alias(f"__e_{name}")
+    expr = chain.otherwise(pl.lit(None, pl.String))
+    return expr.alias(f"__e_{name}") if alias else expr
 
 
 def validate_file(contract_path, csv_path, out_dir):

@@ -100,12 +100,23 @@ sealed class Column
     Regex? pattern; Regex? shape; char[] tokens = Array.Empty<char>();
     double? min, max; string minTxt = "", maxTxt = "";
     long lo, hi; bool isInt;
+    // type "array": one cell holds several values
+    Column? item; string itemSep = "|"; int? minItems, maxItems; bool uniqueItems;
 
-    public Column(JsonElement c)
+    public Column(JsonElement c, bool nullableDefault = true)
     {
-        Name = c.GetProperty("name").GetString()!;
+        Name = c.TryGetProperty("name", out var nm) ? nm.GetString()! : "";
         Kind = c.GetProperty("type").GetString()!;
-        Nullable = !c.TryGetProperty("nullable", out var nb) || nb.GetBoolean();
+        Nullable = c.TryGetProperty("nullable", out var nb) ? nb.GetBoolean() : nullableDefault;
+        if (Kind == "array")
+        {
+            // items are required unless items.nullable says otherwise
+            item = new Column(c.GetProperty("items"), false);
+            if (c.TryGetProperty("item_separator", out var isp)) itemSep = isp.GetString()!;
+            if (c.TryGetProperty("min_items", out var mi)) minItems = mi.GetInt32();
+            if (c.TryGetProperty("max_items", out var ma)) maxItems = ma.GetInt32();
+            uniqueItems = c.TryGetProperty("unique_items", out var ui) && ui.GetBoolean();
+        }
         Unique = c.TryGetProperty("unique", out var u) && u.GetBoolean();
         if (c.TryGetProperty("length", out var l)) length = l.GetInt32();
         precision = c.TryGetProperty("precision", out var p) ? p.GetInt32() : 18;
@@ -175,18 +186,38 @@ sealed class Column
         return true;
     }
 
-    public string? Check(string raw, HashSet<string> nulls, string dsep)
+    public string? Check(string raw, HashSet<string> nulls, string dsep, string? name = null)
     {
-        if (nulls.Contains(raw)) return Nullable ? null : $"{Name}: required";
+        var N = name ?? Name;
+        if (nulls.Contains(raw)) return Nullable ? null : $"{N}: required";
+        if (Kind == "array")
+        {
+            // count, then the first failing item, then repeated items
+            var items = raw.Split(itemSep);
+            int k = items.Length;
+            if (minItems is int lo2 && k < lo2) return $"{N}: has {k} items, at least {lo2} required";
+            if (maxItems is int hi2 && k > hi2) return $"{N}: has {k} items, at most {hi2} allowed";
+            for (int i = 0; i < k; i++)
+            {
+                var e = item!.Check(items[i], nulls, dsep, $"{N}[{i + 1}]");
+                if (e != null) return e;
+            }
+            if (uniqueItems)
+            {
+                var seenItems = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var it in items) if (!seenItems.Add(it)) return $"{N}: duplicate item '{it}'";
+            }
+            return null;
+        }
         double? value = null;
         if (isInt)
         {
             var body = raw.AsSpan();
             if (body.Length > 0 && (body[0] == '+' || body[0] == '-')) body = body[1..];
-            if (body.Length == 0 || !AllDigits(body)) return $"{Name}: '{raw}' is not an {Kind}";
+            if (body.Length == 0 || !AllDigits(body)) return $"{N}: '{raw}' is not an {Kind}";
             var digits = body.TrimStart('0');
             if (digits.Length > 19 || !Int128.TryParse(raw, out var v) || v < lo || v > hi)
-                return $"{Name}: {raw} is outside the {Kind} range";
+                return $"{N}: {raw} is outside the {Kind} range";
             value = (double)v;
         }
         else if (Kind == "decimal")
@@ -198,37 +229,37 @@ sealed class Column
             var ip = dot < 0 ? body : body[..dot];
             var fp = dot < 0 ? ReadOnlySpan<char>.Empty : body[(dot + 1)..];
             bool ok = AllDigits(ip) && AllDigits(fp) && (ip.Length > 0 || (dot >= 0 && fp.Length > 0));
-            if (!ok) return $"{Name}: '{raw}' is not a decimal";
+            if (!ok) return $"{N}: '{raw}' is not a decimal";
             var sig = (ip.ToString() + fp.ToString()).TrimStart('0');
             int sigLen = sig.Length == 0 ? 1 : sig.Length;
             if (fp.Length > scale || sigLen - fp.Length > precision - scale)
-                return $"{Name}: {raw} does not fit decimal({precision},{scale})";
+                return $"{N}: {raw} does not fit decimal({precision},{scale})";
             value = double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
         }
         else if (Kind == "bit")
         {
-            if (raw != "0" && raw != "1") return $"{Name}: '{raw}' is not a bit (0 or 1)";
+            if (raw != "0" && raw != "1") return $"{N}: '{raw}' is not a bit (0 or 1)";
             value = raw == "1" ? 1 : 0;
         }
         else if (Kind is "date" or "datetime2")
         {
-            if (!ValidDate(raw)) return $"{Name}: '{raw}' does not match {Format}";
+            if (!ValidDate(raw)) return $"{N}: '{raw}' does not match {Format}";
         }
         else
         {
             if (Kind is "varchar" or "char")
-                foreach (var ch in raw) if (ch > 127) return $"{Name}: non-ASCII text in a {Kind} column";
+                foreach (var ch in raw) if (ch > 127) return $"{N}: non-ASCII text in a {Kind} column";
             if (length is int L)
             {
                 // Python counts code points, not UTF-16 units
                 int count = 0;
                 foreach (var ch in raw) if (!char.IsLowSurrogate(ch)) count++;
-                if (count > L) return $"{Name}: longer than {L} characters";
+                if (count > L) return $"{N}: longer than {L} characters";
             }
-            if (pattern != null && !pattern.IsMatch(raw)) return $"{Name}: '{raw}' does not match the expected pattern";
+            if (pattern != null && !pattern.IsMatch(raw)) return $"{N}: '{raw}' does not match the expected pattern";
         }
-        if (value is double val && min is double mn && val < mn) return $"{Name}: {raw} is below the minimum {minTxt}";
-        if (value is double v2 && max is double mx && v2 > mx) return $"{Name}: {raw} is above the maximum {maxTxt}";
+        if (value is double val && min is double mn && val < mn) return $"{N}: {raw} is below the minimum {minTxt}";
+        if (value is double v2 && max is double mx && v2 > mx) return $"{N}: {raw} is above the maximum {maxTxt}";
         return null;
     }
 }

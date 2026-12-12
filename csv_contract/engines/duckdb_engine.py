@@ -34,9 +34,46 @@ def msg(template, raw):
     return f"({s(before)} || {raw} || {s(after)})"
 
 
-def column_error(col, cfg):
-    name, kind = col["name"], col["type"]
+ITEM = "\x01item\x01"  # stands for "name[i]" inside an array's item rules
+
+
+def array_error(col, cfg):
+    """Array cell: count, then the first failing item, then repeats."""
+    name = col["name"]
     raw = ident(name)
+    nulls = ", ".join(s(v) for v in cfg.get("null_values", [""]))
+    items = f"string_split({raw}, {s(col['item_separator'])})"
+    n = f"len({items})"
+    whens = [(f"{raw} IN ({nulls})",
+              "NULL" if col.get("nullable", True) else s(f"{name}: required"))]
+    if "min_items" in col:
+        whens.append((f"{n} < {col['min_items']}",
+                      f"({s(name + ': has ')} || {n} || "
+                      f"{s(' items, at least ' + str(col['min_items']) + ' required')})"))
+    if "max_items" in col:
+        whens.append((f"{n} > {col['max_items']}",
+                      f"({s(name + ': has ')} || {n} || "
+                      f"{s(' items, at most ' + str(col['max_items']) + ' allowed')})"))
+    rule = column_error({"nullable": False, **col["items"], "name": ITEM}, cfg,
+                        raw="__v")
+    label = f"({s(name + '[')} || __i || ']')"
+    first_bad = (f"list_filter(list_transform({items}, lambda __v, __i: "
+                 f"replace({rule}, {s(ITEM)}, {label})), lambda __e: __e IS NOT NULL)[1]")
+    whens.append((f"{first_bad} IS NOT NULL", first_bad))
+    if col.get("unique_items"):
+        dup = (f"list_filter({items}, lambda __v, __i: "
+               f"list_position({items}, __v) < __i)[1]")
+        whens.append((f"{dup} IS NOT NULL",
+                      f"({s(name + ': duplicate item ' + chr(39))} || {dup} || {s(chr(39))})"))
+    cases = " ".join(f"WHEN {c} THEN {v}" for c, v in whens)
+    return f"CASE {cases} ELSE NULL END"
+
+
+def column_error(col, cfg, raw=None):
+    name, kind = col["name"], col["type"]
+    if kind == "array":
+        return array_error(col, cfg)
+    raw = ident(name) if raw is None else raw
     nulls = ", ".join(s(v) for v in cfg.get("null_values", [""]))
     whens = [(f"{raw} IN ({nulls})",
               "NULL" if col.get("nullable", True) else s(f"{name}: required"))]
