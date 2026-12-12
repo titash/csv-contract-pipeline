@@ -159,6 +159,13 @@ all in one transaction.
 | `errors_table` | Optional table for rejected rows: line, raw record as JSON, reasons |
 | `batch_size` | Rows per insert batch (MySQL) |
 
+Array columns don't go into the main table. Each one loads into a
+child table with one row per item: the parent's key, `position`
+(from 1) and `value`, typed by the item rules. An upsert replaces a
+parent's items, `truncate` and `replace` clear the child tables too,
+and everything stays in the same transaction. An array column needs
+a key to link to, which is `key` or a `unique` column.
+
 Contract types map to each database: `decimal(12,2)` becomes
 `NUMERIC(12,2)` or `DECIMAL(12,2)`, `bit` becomes `BOOLEAN`,
 `datetime2` becomes `TIMESTAMP(6)` or `DATETIME(6)`, and so on.
@@ -245,7 +252,51 @@ for the full reference, and [contracts/](contracts/) for examples.
   `precision`, `scale`, `format`, `pattern`, `min`, `max`
 - **types**: `bit`, `tinyint`, `smallint`, `int`, `bigint`,
   `decimal`, `char`, `varchar`, `nchar`, `nvarchar`, `date`,
-  `datetime2`
+  `datetime2`, `array`
+
+### Repeated values in one cell (`array`)
+
+CSV has no way to repeat a field, so a common pattern is to pack the
+values into one cell with a second separator: `red|blue|green`. An
+`array` column splits the cell and checks every item against its own
+rules:
+
+```json
+{
+  "name": "tags",
+  "type": "array",
+  "item_separator": "|",
+  "items": {"type": "varchar", "length": 20,
+            "pattern": "[a-z][a-z0-9-]*"},
+  "min_items": 1,
+  "max_items": 5,
+  "unique_items": true
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `item_separator` | Splits the cell. Must differ from the delimiter and the qualifier |
+| `items` | Rules for each item: any column rule except `name`, `unique` and arrays |
+| `min_items`, `max_items` | How many items are allowed |
+| `unique_items` | No item may repeat |
+| `child_table` | Name of the child table for loads (default `<table>_<column>`) |
+
+An empty cell (a null value) means no items, and `nullable: false`
+makes it required. Items are required unless `items` says
+`"nullable": true`, so `a||b` is rejected as `tags[2]: required`.
+The checks run in order: the item count, then each item (the first
+failing one is reported as `tags[2]: ...`), then repeats.
+
+The other two patterns need nothing new. Numbered columns
+(`phone_1`, `phone_2`) are plain columns. A child file with one row
+per item (`order_id, item`) gets its own contract.
+
+All six engines implement arrays the same way. See
+[contracts/products.json](contracts/products.json) and the
+**Products** examples in the GUI.
+
+![Array columns in the GUI](docs/gui-arrays.png)
 
 ## Project layout
 

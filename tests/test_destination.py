@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from csv_contract import run
-from csv_contract.contract import check_contract
+from csv_contract.contract import check_contract, load_contract
 from csv_contract.destination import converter, load, plan
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +61,20 @@ class Plan(unittest.TestCase):
         self.assertIn("DELETE FROM `customers`", sql)  # atomic, unlike TRUNCATE
         sql = "\n".join(plan(contract("mysql", mode="replace"))["steps"])
         self.assertIn("DROP TABLE IF EXISTS `customers`", sql)
+
+    def test_array_columns_need_a_key(self):
+        c = json.loads((ROOT / "contracts" / "products.json").read_text("utf-8"))
+        c["columns"][0].pop("unique")
+        c["destination"] = {"type": "postgres", "table": "p"}
+        problems = check_contract(c)
+        self.assertTrue(any("array columns need a key" in p for p in problems), problems)
+
+    def test_plan_has_child_tables(self):
+        c = load_contract((ROOT / "contracts" / "products-mysql.json").read_text("utf-8"))
+        steps = "\n".join(plan(c)["steps"])
+        self.assertIn("CREATE TABLE IF NOT EXISTS `products_tags`", steps)
+        self.assertIn("`value` DECIMAL(6,1) NOT NULL", steps)
+        self.assertNotIn("`tags`", steps.split("CREATE TABLE IF NOT EXISTS `products_tags`")[0])
 
     def test_pipeline_result_includes_plan(self):
         r = run(json.dumps(BASE), (ROOT / "samples" / "customers.csv").read_bytes())
@@ -123,6 +137,35 @@ class Load:
         self.run_and_load("customers.csv", mode="truncate")
         self.assertEqual(self.count("t_customers"), 2)
         self.assertEqual(self.count("t_customers_errors"), 6 + 6)
+
+
+    def products(self, text, mode):
+        c = json.loads((ROOT / "contracts" / "products.json").read_text("utf-8"))
+        c["destination"] = {"type": self.dialect, "table": "t_products",
+                            "mode": mode, "key": ["product_id"]}
+        r = run(json.dumps(c), text)
+        return load(c, r["valid_rows"], run_id=r["run_id"], url=self.url)
+
+    def test_arrays_go_to_child_tables(self):
+        sample = (ROOT / "samples" / "products.csv").read_text("utf-8")
+        done = self.products(sample, "replace")
+        self.assertEqual(done["loaded"], 3)
+        # tags: 2 + none + 2, dimensions: 3 x 3, restock dates: 2 + 3
+        self.assertEqual(done["items_loaded"], 4 + 9 + 5)
+        self.assertEqual(self.count("t_products_tags"), 4)
+        self.assertEqual(self.count("t_products_dimensions_cm"), 9)
+        self.assertEqual(self.count("t_products_restock_dates"), 5)
+
+        # upsert replaces a product's items instead of adding to them
+        again = sample.replace("1,Desk lamp,lighting|desk,", "1,Desk lamp,lighting,")
+        self.products(again, "upsert")
+        self.assertEqual(self.count("t_products"), 3)
+        self.assertEqual(self.count("t_products_tags"), 3)
+        self.assertEqual(self.count("t_products_dimensions_cm"), 9)
+
+        # truncate empties the child tables too
+        self.products(sample, "truncate")
+        self.assertEqual(self.count("t_products_tags"), 4)
 
 
 class PostgresLoad(Load, unittest.TestCase):

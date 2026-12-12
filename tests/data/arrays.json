@@ -1,0 +1,23 @@
+{
+  "contract": "arrays-edge",
+  "version": "1.0.0",
+  "file": {
+    "delimiter": ";",
+    "null_values": ["", "NULL"],
+    "decimal_separator": ","
+  },
+  "columns": [
+    {"name": "id", "type": "int", "nullable": false, "unique": true},
+    {"name": "codes", "type": "array", "item_separator": "::",
+     "items": {"type": "nvarchar", "length": 4}, "unique_items": true, "unique": true},
+    {"name": "amounts", "type": "array", "item_separator": "/",
+     "items": {"type": "decimal", "precision": 5, "scale": 2, "min": 0, "max": 100, "nullable": true},
+     "min_items": 0, "max_items": 4},
+    {"name": "flags", "type": "array", "item_separator": ",",
+     "items": {"type": "bit"}, "min_items": 2, "nullable": false},
+    {"name": "seen_at", "type": "array", "item_separator": "|",
+     "items": {"type": "datetime2", "format": "%d.%m.%Y %H:%M"}},
+    {"name": "small", "type": "array", "item_separator": " ",
+     "items": {"type": "tinyint", "max": 200}}
+  ]
+}

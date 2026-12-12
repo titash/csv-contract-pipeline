@@ -21,7 +21,8 @@ INT_RANGES = {
 }
 TEXT_TYPES = ("varchar", "nvarchar", "char", "nchar")
 DATE_TYPES = ("date", "datetime2")
-KNOWN_TYPES = (*INT_RANGES, "decimal", "bit", *DATE_TYPES, *TEXT_TYPES)
+SCALAR_TYPES = (*INT_RANGES, "decimal", "bit", *DATE_TYPES, *TEXT_TYPES)
+KNOWN_TYPES = (*SCALAR_TYPES, "array")
 INT_RE = re.compile(r"[+-]?[0-9]+")
 DECIMAL_RE = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)")
 
@@ -86,6 +87,9 @@ def check_value(raw, col, file_cfg):
         _step(trace, "null", False, "must have a value (NOT NULL)")
         return f"{name}: required", trace
     _step(trace, "null", True, "has a value")
+
+    if kind == "array":
+        return _check_array(raw, col, file_cfg, trace)
 
     if kind in INT_RANGES:
         if not _step(trace, "type", bool(INT_RE.fullmatch(raw)),
@@ -152,4 +156,48 @@ def check_value(raw, col, file_cfg):
     if "max" in col:
         if not _step(trace, "max", value <= col["max"], f"must be <= {col['max']}"):
             return f"{name}: {raw} is above the maximum {col['max']}", trace
+    return None, trace
+
+
+def split_items(raw, col):
+    """The items of an array cell, in order (empty items kept)."""
+    return raw.split(col["item_separator"])
+
+
+def item_column(col, index):
+    """The column rules for item `index` (1-based) of an array column.
+    Items are required unless the contract says items.nullable."""
+    return {"nullable": False, **col["items"], "name": f"{col['name']}[{index}]"}
+
+
+def _check_array(raw, col, file_cfg, trace):
+    """An array cell: split on item_separator, then count, then every
+    item against the item rules, then uniqueness. First failure wins."""
+    name = col["name"]
+    items = split_items(raw, col)
+    n = len(items)
+    _step(trace, "split", True,
+          f"{n} item(s) split on {col['item_separator']!r}")
+    if "min_items" in col:
+        ok = n >= col["min_items"]
+        if not _step(trace, "min_items", ok, f"at least {col['min_items']} items"):
+            return f"{name}: has {n} items, at least {col['min_items']} required", trace
+    if "max_items" in col:
+        ok = n <= col["max_items"]
+        if not _step(trace, "max_items", ok, f"at most {col['max_items']} items"):
+            return f"{name}: has {n} items, at most {col['max_items']} allowed", trace
+    for i, item in enumerate(items, 1):
+        error, steps = check_value(item, item_column(col, i), file_cfg)
+        if error:
+            _step(trace, "item", False, f"#{i} {steps[-1]['detail']}")
+            return error, trace
+    _step(trace, "items", True, f"all {n} item(s) pass the item rules")
+    if col.get("unique_items"):
+        seen = set()
+        for item in items:
+            if item in seen:
+                _step(trace, "unique_items", False, "items must not repeat")
+                return f"{name}: duplicate item '{item}'", trace
+            seen.add(item)
+        _step(trace, "unique_items", True, "no repeated items")
     return None, trace

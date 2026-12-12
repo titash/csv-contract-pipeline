@@ -20,6 +20,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started
   streaming), Polars, DuckDB, Rust and C#, plus a benchmark
 - ✅ Pick the engine in the GUI, and compare all six side by side
   against the Python reference
+- ✅ `array` columns: repeated values in one cell, every item checked,
+  loaded into child tables
 - ✅ Unit tests and CI
 
 ## 1. Suggestions from the blog post
@@ -91,6 +93,18 @@ See [bench/README.md](bench/README.md) for the numbers.
   files, or a Bloom filter with an exact second pass on "maybe seen"
 - ⬜ Fail fast: stop after N errors or once the error rate passes a
   threshold, instead of reading the whole file
+
+### 1.6 Repeated values — 🟡
+
+- ✅ `array` type: `item_separator`, item rules, `min_items`,
+  `max_items`, `unique_items`, in all six engines
+- ✅ Child tables in Postgres and MySQL, one row per item
+- ⬜ Parent/child files: one contract per file plus a relation
+  (`order_lines.order_id` must exist in `orders`), checked across files
+- ⬜ Numbered column groups (`phone_1..phone_3`) declared once and
+  loaded like an array
+- ⬜ Key/value items (`color=red|size=L`) into a child table with a
+  key column
 
 ## 2. Make it a real ingestion service
 
